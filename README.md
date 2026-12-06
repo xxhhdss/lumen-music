@@ -15,6 +15,8 @@
 [![CI](https://github.com/xxhhdss/lumen-music/actions/workflows/ci.yml/badge.svg)](https://github.com/xxhhdss/lumen-music/actions/workflows/ci.yml)
 [![AI Generated](https://img.shields.io/badge/Built%20with-AI%20Generated-blueviolet)](#关于本项目)
 
+**简体中文** | [English](README.en.md)
+
 </div>
 
 ---
