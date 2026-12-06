@@ -13,7 +13,6 @@
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![CI](https://github.com/xxhhdss/lumen-music/actions/workflows/ci.yml/badge.svg)](https://github.com/xxhhdss/lumen-music/actions/workflows/ci.yml)
-[![AI Generated](https://img.shields.io/badge/Built%20with-AI%20Generated-blueviolet)](#关于本项目)
 
 **简体中文** | [English](README.en.md)
 
@@ -22,8 +21,6 @@
 ---
 
 ## 关于本项目
-
-> **AI 生成说明**：本软件（包括架构设计、前后端代码、实时音频 DSP 管线、多源歌词解析引擎、界面视觉特效及应用图标等）均由 **AI 生成**并在人机协作对话中持续迭代打磨。
 
 **Lumen Music** 是一款面向桌面端的本地无损音乐播放器，专注于高质感视觉体验、精准的毫秒级逐字双语歌词、专业实时空间声效以及玩游戏/多任务场景下的极低资源占用。
 
@@ -169,3 +166,7 @@ lumen-music/
 ## 开源协议
 
 本项目基于 [MIT License](LICENSE) 开源。
+
+## AI 生成声明
+
+> 本软件（包括架构设计、前后端代码、实时音频 DSP 管线、多源歌词解析引擎、界面视觉特效及应用图标等）均由 **AI 生成**，并在人机协作对话中持续迭代打磨。
