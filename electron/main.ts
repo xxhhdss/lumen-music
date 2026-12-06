@@ -169,9 +169,17 @@ function applyWindowMaterial(win: BrowserWindow | null, material: AppSettings['w
   }
 }
 
+function resolveBuildAsset(fileName: string): string {
+  if (app.isPackaged) {
+    const resPath = path.join(process.resourcesPath, 'build', fileName);
+    if (fs.existsSync(resPath)) return resPath;
+  }
+  return path.join(__dirname, '../build', fileName);
+}
+
 function createWindow(): void {
   const settings = settingsStore.get();
-  const iconPath = path.join(__dirname, '../build/icon.ico');
+  const iconPath = resolveBuildAsset('icon.ico');
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
@@ -320,7 +328,7 @@ app.whenReady().then(() => {
   registerMediaProtocolHandler(libraryService.coversDir);
 
   const initialSettingsForTray = settingsStore.get();
-  trayManager.init(path.join(__dirname, '../build/icon.ico'), initialSettingsForTray.shortcuts);
+  trayManager.init(resolveBuildAsset('icon.ico'), initialSettingsForTray.shortcuts);
   shortcutManager.apply(initialSettingsForTray.shortcuts);
 
   enrichmentService.setProgressCallback((status) => {

@@ -72,11 +72,18 @@
 
 ## 快速开始
 
-### 环境要求
+### 直接下载安装包（推荐）
+前往 [GitHub Releases](https://github.com/xxhhdss/lumen-music/releases/latest) 下载 Windows 成品安装包，无需配置 Node.js 环境：
+- **`Lumen-Music-*-win-x64-Setup.exe`**：Windows 安装版（支持自定义安装路径与桌面快捷方式）
+- **`Lumen-Music-*-win-x64-portable.zip`**：绿色便携版（解压后直接运行 `Lumen Music.exe`）
+
+### 从源码构建运行
+
+#### 环境要求
 - [Node.js](https://nodejs.org/) `>= 20`（含 `npm`）
 - Windows 10 / 11（推荐，完整支持窗口材质、托盘与 `.exe` 启动器；Electron 核心亦可在 macOS / Linux 下通过 `npm start` 运行）
 
-### 安装与运行
+#### 安装与运行
 
 ```bash
 # 1. 克隆仓库
@@ -90,7 +97,7 @@ npm install
 npm start
 ```
 
-### 常用开发命令
+#### 常用开发命令
 
 ```bash
 # 开发热重载模式（Vite + Electron）
@@ -102,7 +109,10 @@ npm run typecheck
 # 仅构建前端与 Electron 主进程产物
 npm run build
 
-# Windows：编译独立无黑框启动器 Lumen Music.exe（需系统自带 .NET Framework csc.exe）
+# 打包 Windows 安装版 (.exe) 与便携版 (.zip) 至 release/ 目录
+npm run dist:win
+
+# Windows：编译轻量启动器 Lumen Music.exe（需系统自带 .NET Framework csc.exe）
 npm run build:exe
 ```
 

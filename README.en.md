@@ -70,11 +70,18 @@
 
 ## Quick Start
 
-### Prerequisites
+### Download Prebuilt Binaries (Recommended)
+Download the latest Windows release from [GitHub Releases](https://github.com/xxhhdss/lumen-music/releases/latest) (no Node.js required):
+- **`Lumen-Music-*-win-x64-Setup.exe`**: Windows installer (custom install path & desktop shortcut)
+- **`Lumen-Music-*-win-x64-portable.zip`**: Portable edition (extract and run `Lumen Music.exe`)
+
+### Build from Source
+
+#### Prerequisites
 - [Node.js](https://nodejs.org/) `>= 20` (with `npm`)
 - Windows 10 / 11 recommended (full support for window materials, system tray, and standalone `.exe` launcher; the Electron core also runs on macOS / Linux via `npm start`)
 
-### Installation & Run
+#### Installation & Run
 
 ```bash
 # 1. Clone the repository
@@ -88,7 +95,7 @@ npm install
 npm start
 ```
 
-### Development Scripts
+#### Development Scripts
 
 ```bash
 # Development mode with hot reload (Vite + Electron)
@@ -100,7 +107,10 @@ npm run typecheck
 # Build renderer and Electron main process bundles
 npm run build
 
-# Windows: compile standalone windowless launcher Lumen Music.exe (uses built-in .NET Framework csc.exe)
+# Package Windows installer (.exe) and portable archive (.zip) into release/
+npm run dist:win
+
+# Windows: compile lightweight launcher Lumen Music.exe (uses built-in .NET Framework csc.exe)
 npm run build:exe
 ```
 
