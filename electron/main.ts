@@ -1,0 +1,663 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+  AppSettings,
+  LyricCandidate,
+  NavTab,
+  PlaybackTrayState,
+  ShortcutAction,
+  WindowDisplayState,
+} from '../src/types/music';
+import { EnrichmentService } from './services/enrichmentService';
+import { LibraryService } from './services/libraryService';
+import { LyricsService } from './services/lyricsService';
+import { registerMediaProtocolHandler, registerMediaScheme } from './services/mediaProtocol';
+import { PlaylistService } from './services/playlistService';
+import { SettingsStore } from './services/settingsStore';
+import { ShortcutManager, TrayManager } from './services/trayAndShortcuts';
+
+registerMediaScheme();
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.lumen.music');
+}
+
+const gotSingleLock = app.requestSingleInstanceLock();
+if (!gotSingleLock) {
+  app.quit();
+}
+
+let mainWindow: BrowserWindow | null = null;
+let settingsStore: SettingsStore;
+let libraryService: LibraryService;
+let lyricsService: LyricsService;
+let enrichmentService: EnrichmentService;
+let playlistService: PlaylistService;
+let trayManager: TrayManager;
+let shortcutManager: ShortcutManager;
+let isQuitting = false;
+let lastDisplayState: WindowDisplayState = {
+  isMaximized: false,
+  isFullscreen: false,
+  effectiveZoom: 1,
+  autoBoost: 1,
+};
+
+const BASE_WINDOW_WIDTH = 1360;
+const BASE_WINDOW_HEIGHT = 860;
+
+function computeDisplayState(win: BrowserWindow): WindowDisplayState {
+  const display = settingsStore?.get().display ?? { uiScale: 1, autoScaleOnFullscreen: true };
+  const isFullscreen = win.isFullScreen();
+  const isMaximized = win.isMaximized();
+  const expanded = isFullscreen || isMaximized;
+
+  let autoBoost = 1;
+  if (expanded && display.autoScaleOnFullscreen) {
+    const [w, h] = win.getContentSize();
+    const rawRatio = Math.min(w / BASE_WINDOW_WIDTH, h / BASE_WINDOW_HEIGHT);
+    if (rawRatio > 1.03) {
+      autoBoost = Math.min(1.5, Math.round(rawRatio * 100) / 100);
+    } else if (isFullscreen && w >= 1480 && h >= 840) {
+      // Gentle presence boost on 1080p@125% screens in true fullscreen
+      autoBoost = 1.08;
+    }
+  }
+
+  const uiScale = Math.max(0.75, Math.min(1.5, Number(display.uiScale) || 1));
+  const effectiveZoom = Math.max(
+    0.7,
+    Math.min(1.85, Math.round(uiScale * autoBoost * 100) / 100)
+  );
+
+  return {
+    isMaximized,
+    isFullscreen,
+    effectiveZoom,
+    autoBoost,
+  };
+}
+
+function applyDisplayZoom(win: BrowserWindow | null, forceEmit = false): WindowDisplayState {
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) {
+    return lastDisplayState;
+  }
+  const next = computeDisplayState(win);
+  try {
+    if (Math.abs(win.webContents.getZoomFactor() - next.effectiveZoom) > 0.004) {
+      win.webContents.setZoomFactor(next.effectiveZoom);
+    }
+  } catch {
+    // ignore if webContents not ready
+  }
+
+  const changed =
+    forceEmit ||
+    next.isMaximized !== lastDisplayState.isMaximized ||
+    next.isFullscreen !== lastDisplayState.isFullscreen ||
+    next.effectiveZoom !== lastDisplayState.effectiveZoom ||
+    next.autoBoost !== lastDisplayState.autoBoost;
+
+  lastDisplayState = next;
+  if (changed) {
+    sendToRenderer('window:display-state-changed', next);
+  }
+  return next;
+}
+
+function adjustGlobalScaleBy(delta: number | 'reset'): void {
+  if (!settingsStore) return;
+  const cur = settingsStore.get().display ?? { uiScale: 1, autoScaleOnFullscreen: true };
+  const nextScale =
+    delta === 'reset'
+      ? 1.0
+      : Math.max(0.75, Math.min(1.5, Math.round((cur.uiScale + delta) * 20) / 20));
+  if (Math.abs(nextScale - cur.uiScale) < 0.001) return;
+  const saved = settingsStore.update({
+    display: { ...cur, uiScale: nextScale },
+  });
+  applyDisplayZoom(mainWindow, true);
+  sendToRenderer('settings:external-update', saved);
+}
+
+function sendToRenderer(channel: string, ...args: unknown[]): void {
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send(channel, ...args);
+  }
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.focus();
+}
+
+function toggleMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused()) {
+    mainWindow.hide();
+  } else {
+    showMainWindow();
+  }
+}
+
+function handleGlobalAction(action: ShortcutAction): void {
+  if (action === 'toggleWindow') {
+    toggleMainWindow();
+    return;
+  }
+  sendToRenderer('shortcut:action', action);
+}
+
+function quitApplication(): void {
+  isQuitting = true;
+  app.quit();
+}
+
+function applyWindowMaterial(win: BrowserWindow | null, material: AppSettings['windowMaterial']): void {
+  if (!win || process.platform !== 'win32') return;
+  try {
+    if (material === 'acrylic' || material === 'mica') {
+      win.setBackgroundMaterial(material);
+    } else {
+      win.setBackgroundMaterial('none');
+    }
+  } catch {
+    // Windows 10 or unsupported build fallback
+  }
+}
+
+function createWindow(): void {
+  const settings = settingsStore.get();
+  const iconPath = path.join(__dirname, '../build/icon.ico');
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 980,
+    minHeight: 650,
+    frame: false,
+    transparent: false,
+    backgroundColor: '#09090d',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    show: false,
+    title: 'Lumen Music',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+    },
+  });
+
+  applyWindowMaterial(mainWindow, settings.windowMaterial);
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+  });
+
+  let resizeZoomTimer: NodeJS.Timeout | null = null;
+  const scheduleDisplayZoom = (delayMs = 45, forceEmit = false) => {
+    if (resizeZoomTimer) clearTimeout(resizeZoomTimer);
+    resizeZoomTimer = setTimeout(() => {
+      resizeZoomTimer = null;
+      applyDisplayZoom(mainWindow, forceEmit);
+    }, delayMs);
+  };
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    void mainWindow.webContents.setVisualZoomLevelLimits(1, 1);
+    applyDisplayZoom(mainWindow, true);
+  });
+
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !mainWindow || mainWindow.isDestroyed()) return;
+    if (input.key === 'F11' && !input.control && !input.alt && !input.meta) {
+      event.preventDefault();
+      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+      return;
+    }
+    if ((input.control || input.meta) && !input.alt) {
+      if (input.key === '=' || input.key === '+' || input.code === 'NumpadAdd') {
+        event.preventDefault();
+        adjustGlobalScaleBy(0.05);
+      } else if (input.key === '-' || input.key === '_' || input.code === 'NumpadSubtract') {
+        event.preventDefault();
+        adjustGlobalScaleBy(-0.05);
+      } else if (input.key === '0' || input.code === 'Numpad0') {
+        event.preventDefault();
+        adjustGlobalScaleBy('reset');
+      }
+    }
+  });
+
+  mainWindow.on('maximize', () => {
+    sendToRenderer('window:maximized-changed', true);
+    applyDisplayZoom(mainWindow, true);
+    scheduleDisplayZoom(60, true);
+  });
+  mainWindow.on('unmaximize', () => {
+    sendToRenderer('window:maximized-changed', false);
+    applyDisplayZoom(mainWindow, true);
+    scheduleDisplayZoom(60, true);
+  });
+  mainWindow.on('enter-full-screen', () => {
+    applyDisplayZoom(mainWindow, true);
+    scheduleDisplayZoom(60, true);
+  });
+  mainWindow.on('leave-full-screen', () => {
+    applyDisplayZoom(mainWindow, true);
+    scheduleDisplayZoom(60, true);
+  });
+  mainWindow.on('resize', () => {
+    scheduleDisplayZoom(60, false);
+  });
+  mainWindow.on('focus', () => {
+    sendToRenderer('window:focus-changed', true);
+  });
+  mainWindow.on('blur', () => {
+    sendToRenderer('window:focus-changed', false);
+  });
+  mainWindow.on('minimize', () => {
+    sendToRenderer('window:focus-changed', false);
+  });
+  mainWindow.on('hide', () => {
+    sendToRenderer('window:focus-changed', false);
+  });
+  mainWindow.on('show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      sendToRenderer('window:focus-changed', mainWindow.isFocused());
+    }
+  });
+  mainWindow.on('restore', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      sendToRenderer('window:focus-changed', mainWindow.isFocused());
+    }
+  });
+  mainWindow.on('close', (e) => {
+    if (!isQuitting && settingsStore?.get().closeBehavior === 'tray') {
+      e.preventDefault();
+      mainWindow?.hide();
+    } else {
+      isQuitting = true;
+    }
+  });
+  mainWindow.on('closed', () => {
+    if (resizeZoomTimer) {
+      clearTimeout(resizeZoomTimer);
+      resizeZoomTimer = null;
+    }
+    mainWindow = null;
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    mainWindow.loadURL(devUrl);
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+  }
+}
+
+app.on('second-instance', () => {
+  showMainWindow();
+});
+
+app.whenReady().then(() => {
+  settingsStore = new SettingsStore();
+  libraryService = new LibraryService();
+  lyricsService = new LyricsService(libraryService.lyricsDir);
+  enrichmentService = new EnrichmentService(libraryService, lyricsService, settingsStore);
+  playlistService = new PlaylistService();
+  shortcutManager = new ShortcutManager(handleGlobalAction);
+  trayManager = new TrayManager({
+    onShowWindow: showMainWindow,
+    onOpenTab: (tab: NavTab) => sendToRenderer('nav:open-tab', tab),
+    onAction: handleGlobalAction,
+    onQuit: quitApplication,
+  });
+  registerMediaProtocolHandler(libraryService.coversDir);
+
+  const initialSettingsForTray = settingsStore.get();
+  trayManager.init(path.join(__dirname, '../build/icon.ico'), initialSettingsForTray.shortcuts);
+  shortcutManager.apply(initialSettingsForTray.shortcuts);
+
+  enrichmentService.setProgressCallback((status) => {
+    sendToRenderer('enrichment:progress', status);
+  });
+
+  let lastEnrichedScanAt = 0;
+  libraryService.setCallbacks(
+    (result) => {
+      sendToRenderer('library:updated', result);
+      if (
+        result.scannedAt > 0 &&
+        result.scannedAt !== lastEnrichedScanAt &&
+        settingsStore.get().autoEnrichOnStartup
+      ) {
+        lastEnrichedScanAt = result.scannedAt;
+        enrichmentService.start(false);
+      }
+    },
+    (progress) => {
+      sendToRenderer('library:scan-progress', progress);
+    }
+  );
+
+  // Window IPC
+  ipcMain.handle('window:minimize', () => mainWindow?.minimize());
+  ipcMain.handle('window:maximize', () => {
+    if (!mainWindow) return false;
+    if (mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(false);
+      return mainWindow.isMaximized();
+    }
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+      return false;
+    }
+    mainWindow.maximize();
+    return true;
+  });
+  ipcMain.handle('window:toggle-fullscreen', () => {
+    if (!mainWindow) return false;
+    const next = !mainWindow.isFullScreen();
+    mainWindow.setFullScreen(next);
+    return next;
+  });
+  ipcMain.handle('window:get-display-state', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return lastDisplayState;
+    return applyDisplayZoom(mainWindow, false);
+  });
+  ipcMain.handle('window:close', () => mainWindow?.close());
+  ipcMain.handle('window:isMaximized', () => mainWindow?.isMaximized() ?? false);
+  ipcMain.handle(
+    'window:isFocused',
+    () =>
+      Boolean(
+        mainWindow &&
+          !mainWindow.isDestroyed() &&
+          mainWindow.isVisible() &&
+          !mainWindow.isMinimized() &&
+          mainWindow.isFocused()
+      )
+  );
+  ipcMain.handle('app:quit', () => quitApplication());
+
+  // Shortcuts & Tray IPC
+  ipcMain.handle('shortcuts:status', () => shortcutManager.getStatus());
+  ipcMain.handle('shortcuts:reset', () => {
+    const next = settingsStore.resetShortcuts();
+    shortcutManager.apply(next.shortcuts);
+    trayManager.updateShortcuts(next.shortcuts);
+    return next;
+  });
+  ipcMain.on('playback:sync-state', (_e, state: PlaybackTrayState) => {
+    trayManager.updatePlayback(state);
+  });
+
+  // Settings IPC
+  ipcMain.handle('settings:get', () => settingsStore.get());
+  ipcMain.handle('settings:save', async (_e, patch: Partial<AppSettings>) => {
+    const prev = settingsStore.get();
+    const next = settingsStore.update(patch);
+
+    if (patch.windowMaterial && patch.windowMaterial !== prev.windowMaterial) {
+      applyWindowMaterial(mainWindow, next.windowMaterial);
+    }
+
+    if (patch.display !== undefined) {
+      applyDisplayZoom(mainWindow, true);
+    }
+
+    if (patch.shortcuts !== undefined) {
+      shortcutManager.apply(next.shortcuts);
+      trayManager.updateShortcuts(next.shortcuts);
+    }
+
+    if (patch.autoEnrichOnStartup === false) {
+      enrichmentService.stop();
+    } else if (patch.autoEnrichOnStartup === true && !prev.autoEnrichOnStartup) {
+      enrichmentService.start(false);
+    }
+
+    const foldersChanged =
+      patch.folders !== undefined || patch.watchFolders !== undefined;
+    if (foldersChanged) {
+      libraryService.watchFolders(next.folders, next.watchFolders);
+      if (patch.folders !== undefined) {
+        void libraryService.scanFolders(next.folders);
+      }
+    }
+    return next;
+  });
+  ipcMain.handle('settings:reset-appearance', () => {
+    const next = settingsStore.resetAppearance();
+    applyWindowMaterial(mainWindow, next.windowMaterial);
+    return next;
+  });
+
+  // Dialogs & folders IPC
+  ipcMain.handle('dialog:pick-music-folder', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: '选择本地音乐文件夹',
+      properties: ['openDirectory'],
+    });
+    return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
+  });
+
+  ipcMain.handle('dialog:pick-background-image', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: '选择背景图片',
+      properties: ['openFile'],
+      filters: [{ name: '图片文件', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] }],
+    });
+    return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
+  });
+
+  ipcMain.handle('dialog:pick-lrc-file', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: '选择 LRC 歌词文件',
+      properties: ['openFile'],
+      filters: [{ name: '歌词文件', extensions: ['lrc', 'txt'] }],
+    });
+    return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
+  });
+
+  ipcMain.handle('folders:suggested', () => {
+    const candidates = [
+      { path: app.getPath('music'), label: '系统默认音乐文件夹' },
+      { path: path.join(app.getPath('downloads')), label: '下载文件夹' },
+    ];
+    return candidates.map((c) => ({
+      ...c,
+      exists: fs.existsSync(c.path),
+    }));
+  });
+
+  ipcMain.handle('shell:open-in-explorer', (_e, filePath: string) => {
+    if (filePath && fs.existsSync(filePath)) {
+      shell.showItemInFolder(filePath);
+    }
+  });
+
+  // Library IPC
+  ipcMain.handle('library:get', () => libraryService.getLibrary());
+  ipcMain.handle('library:scan', async () => {
+    const settings = settingsStore.get();
+    return libraryService.scanFolders(settings.folders);
+  });
+  ipcMain.handle('library:fetch-cover', (_e, trackId: string) => {
+    return libraryService.fetchMissingCover(trackId);
+  });
+  ipcMain.handle('cache:stats', () => libraryService.getCacheStats());
+  ipcMain.handle('cache:clear', (_e, kind: 'covers' | 'lyrics' | 'all') => {
+    return libraryService.clearCache(kind);
+  });
+
+  // Background Auto-Enrichment IPC
+  ipcMain.handle('enrichment:status', () => enrichmentService.getStatus());
+  ipcMain.handle('enrichment:start', (_e, forceRetry = false) =>
+    enrichmentService.start(forceRetry)
+  );
+  ipcMain.handle('enrichment:pause', () => enrichmentService.pause());
+  ipcMain.handle('enrichment:resume', () => enrichmentService.resume());
+
+  // Lyrics & Translation IPC
+  ipcMain.handle('lyrics:get', async (_e, trackId: string, forceOnline = false) => {
+    const track = libraryService.getTrackById(trackId);
+    if (!track) {
+      return {
+        trackId,
+        synced: false,
+        source: 'none',
+        lines: [],
+        hasTranslation: false,
+        offsetMs: 0,
+      };
+    }
+    const doneForeground = enrichmentService.beginForegroundPriority();
+    try {
+      const settings = settingsStore.get();
+      return await lyricsService.getLyrics(track, {
+        allowOnline: settings.lyrics.autoFetchOnline,
+        autoTranslate: settings.lyrics.autoTranslate,
+        forceOnline,
+      });
+    } finally {
+      doneForeground();
+    }
+  });
+
+  ipcMain.handle('lyrics:translate', async (_e, trackId: string) => {
+    const track = libraryService.getTrackById(trackId);
+    if (!track) {
+      return {
+        trackId,
+        synced: false,
+        source: 'none',
+        lines: [],
+        hasTranslation: false,
+        offsetMs: 0,
+      };
+    }
+    return lyricsService.translateTrackLyrics(track);
+  });
+
+  ipcMain.handle('lyrics:import-lrc', async (_e, trackId: string, lrcFilePath: string) => {
+    const track = libraryService.getTrackById(trackId);
+    if (!track) {
+      return {
+        trackId,
+        synced: false,
+        source: 'none',
+        lines: [],
+        hasTranslation: false,
+        offsetMs: 0,
+      };
+    }
+    const settings = settingsStore.get();
+    return lyricsService.importLrc(track, lrcFilePath, settings.lyrics.autoTranslate);
+  });
+
+  ipcMain.handle('lyrics:save-offset', (_e, trackId: string, offsetMs: number) => {
+    return lyricsService.saveOffset(trackId, offsetMs);
+  });
+
+  ipcMain.handle('lyrics:search-candidates', async (_e, trackId: string, customQuery?: string) => {
+    const track = libraryService.getTrackById(trackId);
+    if (!track) return [];
+    return lyricsService.searchCandidates(track, customQuery);
+  });
+
+  ipcMain.handle(
+    'lyrics:apply-candidate',
+    async (_e, trackId: string, candidate: LyricCandidate) => {
+      const track = libraryService.getTrackById(trackId);
+      if (!track) {
+        return {
+          trackId,
+          synced: false,
+          source: 'none',
+          lines: [],
+          hasTranslation: false,
+          offsetMs: 0,
+        };
+      }
+      const settings = settingsStore.get();
+      return lyricsService.applyCandidate(track, candidate, settings.lyrics.autoTranslate, true);
+    }
+  );
+
+  ipcMain.handle('lyrics:export-lrc', (_e, trackId: string) => {
+    const track = libraryService.getTrackById(trackId);
+    if (!track) return { ok: false, error: '未找到曲目' };
+    return lyricsService.exportToLocalLrc(track);
+  });
+
+  // Playlists & QQ Music Import IPC
+  ipcMain.handle('playlists:get-all', () => playlistService.getAll());
+  ipcMain.handle(
+    'playlists:create',
+    (_e, name: string, description?: string, trackIds?: string[]) =>
+      playlistService.create(name, description, trackIds)
+  );
+  ipcMain.handle('playlists:rename', (_e, id: string, name: string, description?: string) =>
+    playlistService.rename(id, name, description)
+  );
+  ipcMain.handle('playlists:delete', (_e, id: string) => playlistService.delete(id));
+  ipcMain.handle('playlists:add-tracks', (_e, playlistId: string, trackIds: string[]) =>
+    playlistService.addTracks(playlistId, trackIds)
+  );
+  ipcMain.handle('playlists:remove-track', (_e, playlistId: string, trackId: string) =>
+    playlistService.removeTrack(playlistId, trackId)
+  );
+  ipcMain.handle(
+    'playlists:reorder-track',
+    (_e, playlistId: string, fromIndex: number, toIndex: number) =>
+      playlistService.reorderTrack(playlistId, fromIndex, toIndex)
+  );
+  ipcMain.handle('playlists:import-qq', async (_e, urlOrId: string, customName?: string) => {
+    let tracks = libraryService.getLibrary().tracks;
+    if (tracks.length === 0) {
+      const settings = settingsStore.get();
+      if (settings.folders.length > 0) {
+        const scanned = await libraryService.scanFolders(settings.folders);
+        tracks = scanned.tracks;
+      }
+    }
+    return playlistService.importFromQQ(urlOrId, tracks, customName);
+  });
+
+  // Start watching configured folders & initial background scan
+  const initialSettings = settingsStore.get();
+  if (initialSettings.folders.length > 0) {
+    libraryService.watchFolders(initialSettings.folders, initialSettings.watchFolders);
+    void libraryService.scanFolders(initialSettings.folders);
+  }
+
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
+  enrichmentService?.stop(true);
+  libraryService?.stopWatchers();
+  trayManager?.destroy();
+});
+
+app.on('will-quit', () => {
+  shortcutManager?.unregisterAll();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin' && isQuitting) app.quit();
+});

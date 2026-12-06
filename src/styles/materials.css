@@ -1,0 +1,175 @@
+/* Per-module configurable materials: Acrylic, Mica, Liquid Glass, Frosted, Solid */
+
+@property --shimmer-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes shimmer-rotate {
+  from {
+    --shimmer-angle: 0deg;
+  }
+  to {
+    --shimmer-angle: 360deg;
+  }
+}
+
+.surface-module {
+  position: relative;
+  transition:
+    background 0.35s ease,
+    backdrop-filter 0.35s ease,
+    border-color 0.35s ease;
+}
+
+.queue-drawer.surface-module {
+  position: absolute;
+}
+
+.lyrics-popover.surface-module,
+.audiofx-popover.surface-module {
+  position: fixed;
+}
+
+/* Subtle procedural acrylic micro-noise grain */
+.surface-module::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+  z-index: 0;
+}
+
+/* Top specular liquid glass highlight */
+.surface-module::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.surface-module > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Module bindings */
+.surface-sidebar {
+  background: var(--mod-sidebar-bg, rgba(18, 19, 27, 0.45));
+  backdrop-filter: var(--mod-sidebar-backdrop, blur(32px) saturate(180%));
+  -webkit-backdrop-filter: var(--mod-sidebar-backdrop, blur(32px) saturate(180%));
+  border-right: 1px solid var(--mod-sidebar-border, rgba(255, 255, 255, 0.12));
+}
+.surface-sidebar::before {
+  opacity: var(--mod-sidebar-noise, 0.05);
+}
+.surface-sidebar::after {
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, var(--mod-sidebar-specular, 0.14));
+}
+
+.surface-content {
+  background: var(--mod-content-bg, rgba(18, 19, 27, 0.28));
+  backdrop-filter: var(--mod-content-backdrop, blur(24px) saturate(150%));
+  -webkit-backdrop-filter: var(--mod-content-backdrop, blur(24px) saturate(150%));
+  border: 1px solid var(--mod-content-border, rgba(255, 255, 255, 0.09));
+}
+.surface-content::before {
+  opacity: var(--mod-content-noise, 0.025);
+}
+.surface-content::after {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, var(--mod-content-specular, 0.1));
+}
+
+.surface-playerBar {
+  background: var(--mod-playerBar-bg, rgba(24, 24, 34, 0.56));
+  backdrop-filter: var(--mod-playerBar-backdrop, blur(38px) saturate(200%));
+  -webkit-backdrop-filter: var(--mod-playerBar-backdrop, blur(38px) saturate(200%));
+  border: 1px solid var(--mod-playerBar-border, rgba(255, 255, 255, 0.2));
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.45),
+    0 2px 10px rgba(0, 0, 0, 0.25);
+}
+.surface-playerBar::before {
+  opacity: var(--mod-playerBar-noise, 0.03);
+}
+.surface-playerBar::after {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, var(--mod-playerBar-specular, 0.28)),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.surface-lyricsPanel {
+  background: var(--mod-lyricsPanel-bg, rgba(18, 19, 27, 0.22));
+  backdrop-filter: var(--mod-lyricsPanel-backdrop, blur(18px) saturate(160%));
+  -webkit-backdrop-filter: var(--mod-lyricsPanel-backdrop, blur(18px) saturate(160%));
+  border: 1px solid var(--mod-lyricsPanel-border, rgba(255, 255, 255, 0.1));
+}
+.surface-lyricsPanel::before {
+  opacity: var(--mod-lyricsPanel-noise, 0.02);
+}
+.surface-lyricsPanel::after {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, var(--mod-lyricsPanel-specular, 0.12));
+}
+
+.surface-overlay {
+  background: var(--mod-overlay-bg, rgba(20, 21, 30, 0.74));
+  backdrop-filter: var(--mod-overlay-backdrop, blur(40px) saturate(190%));
+  -webkit-backdrop-filter: var(--mod-overlay-backdrop, blur(40px) saturate(190%));
+  border: 1px solid var(--mod-overlay-border, rgba(255, 255, 255, 0.18));
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
+}
+.surface-overlay::before {
+  opacity: var(--mod-overlay-noise, 0.055);
+}
+.surface-overlay::after {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, var(--mod-overlay-specular, 0.18));
+}
+
+/* Flowing edge shimmer highlight using dynamic album palette */
+.shimmer-border {
+  position: relative;
+}
+
+.shimmer-border::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 3;
+  background: conic-gradient(
+    from var(--shimmer-angle),
+    transparent 0deg,
+    rgba(var(--pal-1, 250, 45, 72), 0.55) 45deg,
+    rgba(255, 255, 255, 0.48) 70deg,
+    rgba(var(--pal-3, 56, 189, 248), 0.5) 105deg,
+    transparent 160deg,
+    transparent 240deg,
+    rgba(var(--pal-2, 124, 58, 237), 0.4) 300deg,
+    transparent 360deg
+  );
+  padding: 1.5px;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: shimmer-rotate 9s linear infinite;
+  opacity: 0.72;
+}
+
+/* Auto-sleep & Game Mode GPU protection */
+html[data-effects-sleeping='true'] .shimmer-border::after {
+  animation-play-state: paused !important;
+}
+
+html[data-game-mode='true'] .surface-module::before,
+html[data-game-mode='true'] .shimmer-border::after {
+  display: none !important;
+}

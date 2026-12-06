@@ -1,0 +1,54 @@
+{
+  "name": "lumen-music",
+  "version": "1.0.0",
+  "description": "AI-generated Apple Music-inspired local lossless desktop music player with word-by-word lyrics, spatial Web Audio DSP, and customizable glass materials.",
+  "main": "dist-electron/main.cjs",
+  "private": true,
+  "license": "MIT",
+  "author": "xxhhdss",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xxhhdss/lumen-music.git"
+  },
+  "homepage": "https://github.com/xxhhdss/lumen-music#readme",
+  "bugs": {
+    "url": "https://github.com/xxhhdss/lumen-music/issues"
+  },
+  "keywords": [
+    "music-player",
+    "electron",
+    "react",
+    "typescript",
+    "lossless",
+    "flac",
+    "lyrics",
+    "spatial-audio",
+    "equalizer",
+    "ai-generated"
+  ],
+  "scripts": {
+    "build:electron": "node scripts/build-electron.mjs",
+    "build:renderer": "vite build",
+    "build:exe": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-exe.ps1",
+    "build": "npm run build:renderer && npm run build:electron",
+    "typecheck": "tsc --noEmit",
+    "start": "npm run build && electron .",
+    "dev": "node scripts/dev.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "music-metadata": "^11.2.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "electron": "^35.2.0",
+    "esbuild": "^0.25.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}
