@@ -159,10 +159,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
 
     const offFocusIpc = window.lumen.onWindowFocusChange((focused) => {
+      if (focused) {
+        setDocumentHidden(false);
+      }
       setFocusDebounced(focused);
     });
 
-    const onWinFocus = () => setFocusDebounced(true);
+    const offForceRepaint = window.lumen.onWindowForceRepaint(() => {
+      setDocumentHidden(document.hidden);
+      void window.lumen.windowIsFocused().then((focused) => {
+        if (focused) setDocumentHidden(false);
+        setFocusDebounced(focused);
+      });
+      // Trigger a lightweight GPU layer re-commit on root & wake ambient canvases
+      const root = document.getElementById('root');
+      if (root) {
+        root.style.transform = 'translateZ(0)';
+        requestAnimationFrame(() => {
+          root.style.transform = '';
+        });
+      }
+      window.dispatchEvent(new Event('lumen-force-repaint'));
+    });
+
+    const onWinFocus = () => {
+      setDocumentHidden(false);
+      setFocusDebounced(true);
+    };
     const onWinBlur = () => setFocusDebounced(false);
     const onVisChange = () => {
       const hidden = document.hidden;
@@ -185,6 +208,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       clearBlurTimer();
       offFocusIpc();
+      offForceRepaint();
       window.removeEventListener('focus', onWinFocus);
       window.removeEventListener('blur', onWinBlur);
       document.removeEventListener('visibilitychange', onVisChange);

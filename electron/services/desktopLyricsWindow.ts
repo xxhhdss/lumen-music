@@ -180,6 +180,18 @@ export class DesktopLyricsWindowManager {
       }, 40);
     });
 
+    win.webContents.on('render-process-gone', (_e, details) => {
+      if (this.isDestroying || details.reason === 'clean-exit') return;
+      console.warn('[DesktopLyrics] render-process-gone:', details.reason);
+      if (this.win && !this.win.isDestroyed()) {
+        try {
+          this.win.webContents.reloadIgnoringCache();
+        } catch {
+          // ignore
+        }
+      }
+    });
+
     win.on('closed', () => {
       this.stopHoverWatch();
       this.dragSession = null;
@@ -383,6 +395,21 @@ export class DesktopLyricsWindowManager {
 
   isOpenAndVisible(): boolean {
     return Boolean(this.win && !this.win.isDestroyed() && this.win.isVisible());
+  }
+
+  recoverSurface(): void {
+    if (!this.win || this.win.isDestroyed() || this.win.webContents.isDestroyed()) return;
+    if (!this.config.enabled) return;
+    try {
+      if (this.win.webContents.isCrashed()) {
+        this.win.webContents.reloadIgnoringCache();
+      } else {
+        this.win.webContents.invalidate();
+        this.applyTopmost(this.win, this.config.alwaysOnTop);
+      }
+    } catch {
+      // ignore
+    }
   }
 
   startDrag(edge: DesktopLyricsResizeEdge | null): void {

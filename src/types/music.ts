@@ -406,6 +406,7 @@ export interface LumenAPI {
   onSettingsExternalUpdate: (cb: (settings: AppSettings) => void) => () => void;
   windowIsFocused: () => Promise<boolean>;
   onWindowFocusChange: (cb: (isFocused: boolean) => void) => () => void;
+  onWindowForceRepaint: (cb: () => void) => () => void;
   quitApp: () => Promise<void>;
 
   // Global Shortcuts & Tray Sync

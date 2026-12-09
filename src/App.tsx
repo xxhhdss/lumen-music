@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { AudioFxPopover } from './components/AudioFxPopover';
 import { BackgroundLayer } from './components/BackgroundLayer';
 import { DesktopLyricsSyncBridge } from './components/DesktopLyricsSyncBridge';
@@ -115,14 +115,68 @@ function PlayerShell() {
   );
 }
 
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || '界面渲染出现异常' };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('[AppErrorBoundary] Caught render error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            background: '#09090d',
+            color: 'rgba(255,255,255,0.92)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 14,
+            padding: 32,
+            textAlign: 'center',
+          }}
+        >
+          <h2 style={{ fontSize: 18, fontWeight: 600 }}>Lumen Music 界面已暂停渲染</h2>
+          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', maxWidth: 420 }}>
+            {this.state.message}
+          </p>
+          <button
+            className="btn-primary"
+            onClick={() => window.location.reload()}
+          >
+            立即恢复界面
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
-    <AppProvider>
-      <AudioProvider>
-        <LyricsProvider>
-          <PlayerShell />
-        </LyricsProvider>
-      </AudioProvider>
-    </AppProvider>
+    <AppErrorBoundary>
+      <AppProvider>
+        <AudioProvider>
+          <LyricsProvider>
+            <PlayerShell />
+          </LyricsProvider>
+        </AudioProvider>
+      </AppProvider>
+    </AppErrorBoundary>
   );
 }

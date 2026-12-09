@@ -289,12 +289,18 @@ export function FlowingLightCanvas() {
     };
 
     // When sleeping (unfocused or hidden in tray): draw 0 rAF frames so GPU/DWM usage drops to zero!
-    // If visible on a second monitor, keep the frozen ambient frame cleanly in place.
+    // If visible on a second monitor or restored from tray, keep the frozen ambient frame cleanly in place.
     if (effectsSleeping) {
       if (!documentHidden && timeRef.current === 0) {
         drawFrame(0.016);
       }
-      return;
+      const onForceRepaint = () => {
+        if (!document.hidden) drawFrame(0.016);
+      };
+      window.addEventListener('lumen-force-repaint', onForceRepaint);
+      return () => {
+        window.removeEventListener('lumen-force-repaint', onForceRepaint);
+      };
     }
 
     const minFrameMs = 1000 / Math.max(12, targetFps);

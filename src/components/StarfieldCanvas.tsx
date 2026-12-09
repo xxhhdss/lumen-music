@@ -368,10 +368,18 @@ export function StarfieldCanvas() {
         resize();
         if (!documentHidden) drawFrame(0.016, false);
       };
+      const onForceRepaint = () => {
+        if (!document.hidden) {
+          resize();
+          drawFrame(0.016, false);
+        }
+      };
       window.removeEventListener('resize', resize);
       window.addEventListener('resize', onResizeWhileSleeping);
+      window.addEventListener('lumen-force-repaint', onForceRepaint);
       return () => {
         window.removeEventListener('resize', onResizeWhileSleeping);
+        window.removeEventListener('lumen-force-repaint', onForceRepaint);
       };
     }
 

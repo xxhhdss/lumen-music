@@ -53,6 +53,11 @@ const api: LumenAPI = {
     ipcRenderer.on('window:focus-changed', handler);
     return () => ipcRenderer.removeListener('window:focus-changed', handler);
   },
+  onWindowForceRepaint: (cb) => {
+    const handler = () => cb();
+    ipcRenderer.on('window:force-repaint', handler);
+    return () => ipcRenderer.removeListener('window:force-repaint', handler);
+  },
   quitApp: () => ipcRenderer.invoke('app:quit'),
 
   // Global Shortcuts & Tray Sync
