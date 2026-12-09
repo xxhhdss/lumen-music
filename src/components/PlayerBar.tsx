@@ -1,5 +1,6 @@
 import {
   AudioLines,
+  Captions,
   Languages,
   ListMusic,
   MessageSquareQuote,
@@ -144,6 +145,8 @@ export function PlayerBar() {
     settings?.audioFx?.enabled && settings.audioFx.preset !== 'off'
   );
   const audioFxLabel = getAudioFxPresetLabel(settings?.audioFx);
+  const desktopLyricsEnabled = Boolean(settings?.desktopLyrics?.enabled);
+  const desktopLyricsLocked = Boolean(settings?.desktopLyrics?.locked);
 
   return (
     <footer className={`playerbar surface-module surface-playerBar ${shimmerClass}`}>
@@ -252,6 +255,18 @@ export function PlayerBar() {
           title="沉浸歌词舞台 (L)"
         >
           <MessageSquareQuote size={17} />
+        </button>
+
+        <button
+          className={`icon-btn ${desktopLyricsEnabled ? 'icon-btn--active' : ''}`}
+          onClick={() => void window.lumen.toggleDesktopLyrics()}
+          title={
+            desktopLyricsEnabled
+              ? `关闭桌面悬浮歌词${desktopLyricsLocked ? '（当前已锁定穿透）' : ''}`
+              : '开启桌面悬浮歌词（置顶悬浮 · 支持逐字扫过与鼠标穿透）'
+          }
+        >
+          <Captions size={17} />
         </button>
 
         {settings && (

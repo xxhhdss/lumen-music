@@ -1,10 +1,13 @@
 import {
   ALargeSmall,
+  Captions,
   Clock,
   Download,
   FileUp,
   Languages,
   ListFilter,
+  Lock,
+  LockOpen,
   Sparkles,
   Type,
   Wand2,
@@ -83,6 +86,8 @@ export function LyricsControlsPopover() {
   const fontSize = settings.lyrics.fontSize ?? 26;
   const globalOffsetMs = settings.lyrics.globalOffsetMs ?? 0;
   const wordByWordMode: WordByWordMode = settings.lyrics.wordByWordMode ?? 'sweep';
+  const desktopLyricsEnabled = Boolean(settings.desktopLyrics?.enabled);
+  const desktopLyricsLocked = Boolean(settings.desktopLyrics?.locked);
   const hasLines = Boolean(lyrics && lyrics.lines.length > 0);
 
   const setGlobalOffsetMs = (nextMs: number) => {
@@ -195,6 +200,29 @@ export function LyricsControlsPopover() {
           >
             <Type size={14} />
             <span>罗马音</span>
+          </button>
+
+          <button
+            className={`popover-toggle-btn ${desktopLyricsEnabled ? 'popover-toggle-btn--active' : ''}`}
+            onClick={() => void window.lumen.toggleDesktopLyrics()}
+            title="在桌面顶层显示独立悬浮歌词栏"
+          >
+            <Captions size={14} />
+            <span>悬浮歌词</span>
+          </button>
+
+          <button
+            className={`popover-toggle-btn ${
+              desktopLyricsEnabled && desktopLyricsLocked ? 'popover-toggle-btn--active' : ''
+            }`}
+            disabled={!desktopLyricsEnabled}
+            onClick={() =>
+              void window.lumen.updateDesktopLyricsConfig({ locked: !desktopLyricsLocked })
+            }
+            title="锁定悬浮歌词位置并开启鼠标穿透"
+          >
+            {desktopLyricsLocked ? <Lock size={14} /> : <LockOpen size={14} />}
+            <span>{desktopLyricsLocked ? '已锁定穿透' : '锁定穿透'}</span>
           </button>
         </div>
       </div>

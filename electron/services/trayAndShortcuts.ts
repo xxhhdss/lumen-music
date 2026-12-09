@@ -2,6 +2,7 @@ import { globalShortcut, Menu, nativeImage, Tray } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
+  DesktopLyricsConfig,
   NavTab,
   PlaybackTrayState,
   ShortcutAction,
@@ -16,6 +17,8 @@ const ALL_ACTIONS: ShortcutAction[] = [
   'volumeDown',
   'toggleMute',
   'toggleWindow',
+  'toggleDesktopLyrics',
+  'toggleDesktopLyricsLock',
 ];
 
 function formatAcceleratorLabel(acc: string): string {
@@ -35,6 +38,8 @@ export class ShortcutManager {
     volumeDown: false,
     toggleMute: false,
     toggleWindow: false,
+    toggleDesktopLyrics: false,
+    toggleDesktopLyricsLock: false,
   };
 
   constructor(private readonly onAction: (action: ShortcutAction) => void) {}
@@ -106,6 +111,10 @@ export class TrayManager {
     volume: 0.8,
   };
   private shortcuts: ShortcutsConfig | null = null;
+  private desktopLyrics: Pick<DesktopLyricsConfig, 'enabled' | 'locked'> = {
+    enabled: false,
+    locked: false,
+  };
 
   constructor(
     private readonly callbacks: {
@@ -116,9 +125,16 @@ export class TrayManager {
     }
   ) {}
 
-  init(iconPath: string, shortcuts: ShortcutsConfig): void {
+  init(
+    iconPath: string,
+    shortcuts: ShortcutsConfig,
+    desktopLyrics?: Pick<DesktopLyricsConfig, 'enabled' | 'locked'>
+  ): void {
     if (this.tray) return;
     this.shortcuts = shortcuts;
+    if (desktopLyrics) {
+      this.desktopLyrics = { enabled: desktopLyrics.enabled, locked: desktopLyrics.locked };
+    }
 
     let icon = nativeImage.createEmpty();
     if (fs.existsSync(iconPath)) {
@@ -150,6 +166,11 @@ export class TrayManager {
 
   updateShortcuts(shortcuts: ShortcutsConfig): void {
     this.shortcuts = shortcuts;
+    this.rebuildMenu();
+  }
+
+  updateDesktopLyrics(state: Pick<DesktopLyricsConfig, 'enabled' | 'locked'>): void {
+    this.desktopLyrics = { enabled: state.enabled, locked: state.locked };
     this.rebuildMenu();
   }
 
@@ -212,6 +233,19 @@ export class TrayManager {
       {
         label: `显示主窗口${this.hint('toggleWindow')}`,
         click: () => this.callbacks.onShowWindow(),
+      },
+      {
+        label: `桌面悬浮歌词${this.hint('toggleDesktopLyrics')}`,
+        type: 'checkbox',
+        checked: this.desktopLyrics.enabled,
+        click: () => this.callbacks.onAction('toggleDesktopLyrics'),
+      },
+      {
+        label: `锁定悬浮歌词（鼠标穿透）${this.hint('toggleDesktopLyricsLock')}`,
+        type: 'checkbox',
+        checked: this.desktopLyrics.locked,
+        enabled: this.desktopLyrics.enabled,
+        click: () => this.callbacks.onAction('toggleDesktopLyricsLock'),
       },
       {
         label: '沉浸歌词舞台',

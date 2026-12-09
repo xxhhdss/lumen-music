@@ -43,6 +43,10 @@ interface AudioContextValue {
   cycleRepeat: () => void;
   getAudioEnergy: () => AudioEnergy;
   getCurrentTime: () => number;
+  getAudibleTime: () => number;
+  subscribeAudioClock: (
+    cb: (isPlaying: boolean, audibleTimeSec: number) => void
+  ) => () => void;
 }
 
 const AudioPlayerContext = createContext<AudioContextValue | null>(null);
@@ -82,6 +86,10 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const lastPersistedQueueSigRef = useRef<string>('');
   const lastPersistedTrackIdRef = useRef<string | null>(null);
   const lastPersistedIndexRef = useRef<number>(-1);
+  const clockSubscribersRef = useRef<Set<(isPlaying: boolean, audibleTimeSec: number) => void>>(
+    new Set()
+  );
+  const lastClockHeartbeatRef = useRef<number>(0);
 
   const currentTrack = queueIndex >= 0 && queueIndex < queue.length ? queue[queueIndex] : null;
 
@@ -389,6 +397,59 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     return Math.max(0, raw - totalLatency);
   }, []);
 
+  const emitClockNow = useCallback(
+    (forcePlaying?: boolean, overrideTime?: number) => {
+      if (clockSubscribersRef.current.size === 0) return;
+      const el = audioRef.current;
+      const playing = forcePlaying ?? Boolean(el && !el.paused);
+      const timeSec = overrideTime ?? getAudibleTime();
+      lastClockHeartbeatRef.current = performance.now();
+      for (const cb of clockSubscribersRef.current) {
+        cb(playing, timeSec);
+      }
+    },
+    [getAudibleTime]
+  );
+
+  const subscribeAudioClock = useCallback(
+    (cb: (isPlaying: boolean, audibleTimeSec: number) => void) => {
+      clockSubscribersRef.current.add(cb);
+      return () => {
+        clockSubscribersRef.current.delete(cb);
+      };
+    },
+    []
+  );
+
+  // Wire lightweight clock heartbeats for external consumers (e.g. desktop floating lyrics)
+  // Uses native <audio> events so sync continues accurately even when main window is hidden in tray.
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+
+    const onPlay = () => emitClockNow(true);
+    const onPause = () => emitClockNow(false);
+    const onSeeked = () => emitClockNow();
+    const onTimeUpdate = () => {
+      if (clockSubscribersRef.current.size === 0) return;
+      const now = performance.now();
+      if (now - lastClockHeartbeatRef.current >= 1000) {
+        emitClockNow();
+      }
+    };
+
+    el.addEventListener('play', onPlay);
+    el.addEventListener('pause', onPause);
+    el.addEventListener('seeked', onSeeked);
+    el.addEventListener('timeupdate', onTimeUpdate);
+    return () => {
+      el.removeEventListener('play', onPlay);
+      el.removeEventListener('pause', onPause);
+      el.removeEventListener('seeked', onSeeked);
+      el.removeEventListener('timeupdate', onTimeUpdate);
+    };
+  }, [emitClockNow]);
+
   useEffect(() => {
     const syncNow = () => {
       if (audioRef.current) {
@@ -469,13 +530,17 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentTrack, library.tracks, ensureAnalyser]);
 
-  const seek = useCallback((seconds: number) => {
-    const el = audioRef.current;
-    if (!el) return;
-    const clamped = Math.max(0, Math.min(seconds, el.duration || duration || 0));
-    el.currentTime = clamped;
-    setCurrentTime(clamped);
-  }, [duration]);
+  const seek = useCallback(
+    (seconds: number) => {
+      const el = audioRef.current;
+      if (!el) return;
+      const clamped = Math.max(0, Math.min(seconds, el.duration || duration || 0));
+      el.currentTime = clamped;
+      setCurrentTime(clamped);
+      emitClockNow(!el.paused, clamped);
+    },
+    [duration, emitClockNow]
+  );
 
   const setVolume = useCallback(
     (vol: number) => {
@@ -730,6 +795,8 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       cycleRepeat,
       getAudioEnergy,
       getCurrentTime,
+      getAudibleTime,
+      subscribeAudioClock,
     }),
     [
       currentTrack,
@@ -756,6 +823,8 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       cycleRepeat,
       getAudioEnergy,
       getCurrentTime,
+      getAudibleTime,
+      subscribeAudioClock,
     ]
   );
 

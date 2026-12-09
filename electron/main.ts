@@ -3,12 +3,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   AppSettings,
+  DesktopLyricsAction,
+  DesktopLyricsClockPayload,
+  DesktopLyricsConfig,
+  DesktopLyricsResizeEdge,
+  DesktopLyricsSyncPayload,
   LyricCandidate,
   NavTab,
   PlaybackTrayState,
   ShortcutAction,
   WindowDisplayState,
 } from '../src/types/music';
+import { DesktopLyricsWindowManager } from './services/desktopLyricsWindow';
 import { EnrichmentService } from './services/enrichmentService';
 import { LibraryService } from './services/libraryService';
 import { LyricsService } from './services/lyricsService';
@@ -36,6 +42,7 @@ let enrichmentService: EnrichmentService;
 let playlistService: PlaylistService;
 let trayManager: TrayManager;
 let shortcutManager: ShortcutManager;
+let desktopLyricsManager: DesktopLyricsWindowManager;
 let isQuitting = false;
 let lastDisplayState: WindowDisplayState = {
   isMaximized: false,
@@ -143,9 +150,42 @@ function toggleMainWindow(): void {
   }
 }
 
+function updateDesktopLyricsSettings(
+  patch: Partial<DesktopLyricsConfig>,
+  broadcastToMain = true
+): DesktopLyricsConfig {
+  const cur = settingsStore.get().desktopLyrics;
+  const saved = settingsStore.update({
+    desktopLyrics: {
+      ...cur,
+      ...patch,
+    },
+  });
+  desktopLyricsManager?.applyConfig(saved.desktopLyrics);
+  trayManager?.updateDesktopLyrics(saved.desktopLyrics);
+  if (broadcastToMain) {
+    sendToRenderer('settings:external-update', saved);
+  }
+  return saved.desktopLyrics;
+}
+
 function handleGlobalAction(action: ShortcutAction): void {
   if (action === 'toggleWindow') {
     toggleMainWindow();
+    return;
+  }
+  if (action === 'toggleDesktopLyrics') {
+    const cur = settingsStore?.get().desktopLyrics;
+    if (cur) {
+      updateDesktopLyricsSettings({ enabled: !cur.enabled });
+    }
+    return;
+  }
+  if (action === 'toggleDesktopLyricsLock') {
+    const cur = settingsStore?.get().desktopLyrics;
+    if (cur && cur.enabled) {
+      updateDesktopLyricsSettings({ locked: !cur.locked });
+    }
     return;
   }
   sendToRenderer('shortcut:action', action);
@@ -153,6 +193,7 @@ function handleGlobalAction(action: ShortcutAction): void {
 
 function quitApplication(): void {
   isQuitting = true;
+  desktopLyricsManager?.destroy();
   app.quit();
 }
 
@@ -290,6 +331,7 @@ function createWindow(): void {
       mainWindow?.hide();
     } else {
       isQuitting = true;
+      desktopLyricsManager?.destroy();
     }
   });
   mainWindow.on('closed', () => {
@@ -328,7 +370,28 @@ app.whenReady().then(() => {
   registerMediaProtocolHandler(libraryService.coversDir);
 
   const initialSettingsForTray = settingsStore.get();
-  trayManager.init(resolveBuildAsset('icon.ico'), initialSettingsForTray.shortcuts);
+  desktopLyricsManager = new DesktopLyricsWindowManager(initialSettingsForTray.desktopLyrics, {
+    onBoundsCommit: (bounds) => {
+      const cur = settingsStore.get().desktopLyrics;
+      const saved = settingsStore.update({
+        desktopLyrics: { ...cur, bounds },
+      });
+      sendToRenderer('settings:external-update', saved);
+    },
+    onRequestMainSync: () => {
+      sendToRenderer('desktop-lyrics:request-sync');
+    },
+    onWindowClosedExternally: () => {
+      if (!isQuitting) {
+        updateDesktopLyricsSettings({ enabled: false });
+      }
+    },
+  });
+  trayManager.init(
+    resolveBuildAsset('icon.ico'),
+    initialSettingsForTray.shortcuts,
+    initialSettingsForTray.desktopLyrics
+  );
   shortcutManager.apply(initialSettingsForTray.shortcuts);
 
   enrichmentService.setProgressCallback((status) => {
@@ -405,6 +468,78 @@ app.whenReady().then(() => {
     trayManager.updatePlayback(state);
   });
 
+  // Desktop Floating Lyrics IPC
+  ipcMain.handle('desktop-lyrics:toggle', (_e, forceEnabled?: boolean) => {
+    const cur = settingsStore.get().desktopLyrics;
+    const nextEnabled = typeof forceEnabled === 'boolean' ? forceEnabled : !cur.enabled;
+    return updateDesktopLyricsSettings({ enabled: nextEnabled });
+  });
+
+  ipcMain.handle(
+    'desktop-lyrics:update-config',
+    (_e, patch: Partial<DesktopLyricsConfig>) => {
+      return updateDesktopLyricsSettings(patch);
+    }
+  );
+
+  ipcMain.handle('desktop-lyrics:reset-position', () => {
+    const bounds = desktopLyricsManager.resetPosition();
+    return updateDesktopLyricsSettings({ bounds });
+  });
+
+  ipcMain.handle('desktop-lyrics:get-initial', () => {
+    return desktopLyricsManager.getInitialPayload();
+  });
+
+  ipcMain.on('desktop-lyrics:sync-state', (_e, payload: DesktopLyricsSyncPayload) => {
+    desktopLyricsManager.updateSyncState(payload);
+  });
+
+  ipcMain.on('desktop-lyrics:sync-clock', (_e, payload: DesktopLyricsClockPayload) => {
+    desktopLyricsManager.updateClock(payload);
+  });
+
+  ipcMain.on('desktop-lyrics:drag-start', (_e, edge: DesktopLyricsResizeEdge | null) => {
+    desktopLyricsManager.startDrag(edge);
+  });
+
+  ipcMain.on('desktop-lyrics:drag-move', () => {
+    desktopLyricsManager.moveDrag();
+  });
+
+  ipcMain.on('desktop-lyrics:drag-end', () => {
+    desktopLyricsManager.endDrag();
+  });
+
+  ipcMain.on('desktop-lyrics:hover-interactive', (_e, interactive: boolean) => {
+    desktopLyricsManager.setHoverInteractive(Boolean(interactive));
+  });
+
+  ipcMain.on('desktop-lyrics:action', (_e, action: DesktopLyricsAction) => {
+    switch (action) {
+      case 'playPause':
+      case 'prevTrack':
+      case 'nextTrack':
+        sendToRenderer('shortcut:action', action);
+        break;
+      case 'showMainWindow':
+        showMainWindow();
+        break;
+      case 'openSettings':
+        showMainWindow();
+        sendToRenderer('nav:open-tab', 'settings');
+        break;
+      case 'toggleLock': {
+        const cur = settingsStore.get().desktopLyrics;
+        updateDesktopLyricsSettings({ locked: !cur.locked });
+        break;
+      }
+      case 'close':
+        updateDesktopLyricsSettings({ enabled: false });
+        break;
+    }
+  });
+
   // Settings IPC
   ipcMain.handle('settings:get', () => settingsStore.get());
   ipcMain.handle('settings:save', async (_e, patch: Partial<AppSettings>) => {
@@ -422,6 +557,11 @@ app.whenReady().then(() => {
     if (patch.shortcuts !== undefined) {
       shortcutManager.apply(next.shortcuts);
       trayManager.updateShortcuts(next.shortcuts);
+    }
+
+    if (patch.desktopLyrics !== undefined) {
+      desktopLyricsManager.applyConfig(next.desktopLyrics);
+      trayManager.updateDesktopLyrics(next.desktopLyrics);
     }
 
     if (patch.autoEnrichOnStartup === false) {
@@ -650,6 +790,10 @@ app.whenReady().then(() => {
 
   createWindow();
 
+  if (initialSettings.desktopLyrics?.enabled) {
+    desktopLyricsManager.applyConfig(initialSettings.desktopLyrics);
+  }
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -657,6 +801,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  desktopLyricsManager?.destroy();
   enrichmentService?.stop(true);
   libraryService?.stopWatchers();
   trayManager?.destroy();

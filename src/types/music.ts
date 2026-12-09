@@ -19,7 +19,9 @@ export type ShortcutAction =
   | 'volumeUp'
   | 'volumeDown'
   | 'toggleMute'
-  | 'toggleWindow';
+  | 'toggleWindow'
+  | 'toggleDesktopLyrics'
+  | 'toggleDesktopLyricsLock';
 
 export interface ShortcutsConfig {
   globalEnabled: boolean;
@@ -104,6 +106,81 @@ export interface LyricsConfig {
   globalOffsetMs: number; // -1500 to +1500 ms global sync calibration across all tracks
 }
 
+export type DesktopLyricsColorPreset =
+  | 'album'
+  | 'white'
+  | 'rose'
+  | 'cyan'
+  | 'gold'
+  | 'emerald';
+
+export type DesktopLyricsLayout = 'two-line' | 'single-line';
+
+export type DesktopLyricsStroke = 'subtle' | 'medium' | 'strong';
+
+export interface DesktopLyricsBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface DesktopLyricsConfig {
+  enabled: boolean;
+  locked: boolean;
+  alwaysOnTop: boolean;
+  layout: DesktopLyricsLayout;
+  showTranslation: boolean;
+  showRomaji: boolean;
+  fontSize: number; // 18 to 52 px
+  colorPreset: DesktopLyricsColorPreset;
+  backgroundOpacity: number; // 0 to 0.85
+  strokeStrength: DesktopLyricsStroke;
+  bounds: DesktopLyricsBounds | null;
+}
+
+export interface DesktopLyricsTrackInfo {
+  id: string;
+  title: string;
+  artist: string;
+  duration: number;
+}
+
+export interface DesktopLyricsSyncPayload {
+  track: DesktopLyricsTrackInfo | null;
+  lyrics: TrackLyrics | null;
+  isPlaying: boolean;
+  anchorTimeSec: number;
+  anchorWallMs: number;
+  wordByWordMode: WordByWordMode;
+  globalOffsetMs: number;
+  accentColor: string;
+  palettePrimary: [number, number, number];
+}
+
+export interface DesktopLyricsClockPayload {
+  isPlaying: boolean;
+  anchorTimeSec: number;
+  anchorWallMs: number;
+}
+
+export type DesktopLyricsAction =
+  | 'playPause'
+  | 'prevTrack'
+  | 'nextTrack'
+  | 'showMainWindow'
+  | 'close'
+  | 'toggleLock'
+  | 'openSettings';
+
+export type DesktopLyricsResizeEdge =
+  | 'left'
+  | 'right'
+  | 'top'
+  | 'bottom'
+  | 'bottom-left'
+  | 'bottom-right';
+
 export interface PerformanceConfig {
   autoSleepOnBlur: boolean; // pause animated canvases, CSS loops & polling when window loses focus (e.g. gaming)
   keepLyricsOnBlur: boolean; // keep lightweight lyrics scrolling while unfocused (for second-monitor lyrics)
@@ -168,6 +245,7 @@ export interface AppSettings {
   starfield: StarfieldConfig;
   background: BackgroundConfig;
   lyrics: LyricsConfig;
+  desktopLyrics: DesktopLyricsConfig;
   volume: number;
   shuffle: boolean;
   repeat: RepeatMode;
@@ -393,6 +471,26 @@ export interface LumenAPI {
   getFileImageUrl: (filePath: string) => string;
   getCacheStats: () => Promise<CacheStats>;
   clearCache: (kind: 'covers' | 'lyrics' | 'all') => Promise<CacheStats>;
+
+  // Desktop Floating Lyrics
+  toggleDesktopLyrics: (forceEnabled?: boolean) => Promise<DesktopLyricsConfig>;
+  updateDesktopLyricsConfig: (patch: Partial<DesktopLyricsConfig>) => Promise<DesktopLyricsConfig>;
+  resetDesktopLyricsPosition: () => Promise<DesktopLyricsConfig>;
+  syncDesktopLyricsState: (payload: DesktopLyricsSyncPayload) => void;
+  syncDesktopLyricsClock: (payload: DesktopLyricsClockPayload) => void;
+  onDesktopLyricsRequestSync: (cb: () => void) => () => void;
+  desktopLyricsGetInitial: () => Promise<{
+    config: DesktopLyricsConfig;
+    syncState: DesktopLyricsSyncPayload | null;
+  }>;
+  onDesktopLyricsState: (cb: (payload: DesktopLyricsSyncPayload) => void) => () => void;
+  onDesktopLyricsClock: (cb: (payload: DesktopLyricsClockPayload) => void) => () => void;
+  onDesktopLyricsConfig: (cb: (config: DesktopLyricsConfig) => void) => () => void;
+  desktopLyricsAction: (action: DesktopLyricsAction) => void;
+  desktopLyricsDragStart: (edge?: DesktopLyricsResizeEdge) => void;
+  desktopLyricsDragMove: () => void;
+  desktopLyricsDragEnd: () => void;
+  desktopLyricsSetHoverInteractive: (interactive: boolean) => void;
 }
 
 declare global {

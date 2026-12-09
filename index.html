@@ -8,6 +8,11 @@
       content="default-src 'self' lumen-media: data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' lumen-media: data: blob: https:; media-src 'self' lumen-media: blob: data:; connect-src 'self' lumen-media: http://localhost:* ws://localhost:* https:;"
     />
     <title>Lumen Music</title>
+    <script>
+      if (window.location.search.indexOf('window=desktop-lyrics') !== -1) {
+        document.documentElement.classList.add('desktop-lyrics-mode');
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

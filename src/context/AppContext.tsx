@@ -270,6 +270,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : prev.starfield,
         background: patch.background ? { ...prev.background, ...patch.background } : prev.background,
         lyrics: patch.lyrics ? { ...prev.lyrics, ...patch.lyrics } : prev.lyrics,
+        desktopLyrics: patch.desktopLyrics
+          ? { ...prev.desktopLyrics, ...patch.desktopLyrics }
+          : prev.desktopLyrics,
         performance: patch.performance
           ? { ...prev.performance, ...patch.performance }
           : prev.performance,

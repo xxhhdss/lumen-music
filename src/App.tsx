@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { AudioFxPopover } from './components/AudioFxPopover';
 import { BackgroundLayer } from './components/BackgroundLayer';
+import { DesktopLyricsSyncBridge } from './components/DesktopLyricsSyncBridge';
 import { FlowingLightCanvas } from './components/FlowingLightCanvas';
 import { LyricsControlsPopover } from './components/LyricsControlsPopover';
 import { PlayerBar } from './components/PlayerBar';
@@ -109,6 +110,7 @@ function PlayerShell() {
       <LyricsControlsPopover />
       <AudioFxPopover />
       <PlaylistModal />
+      <DesktopLyricsSyncBridge />
     </div>
   );
 }

@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppSettings,
+  DesktopLyricsAction,
+  DesktopLyricsClockPayload,
+  DesktopLyricsConfig,
+  DesktopLyricsResizeEdge,
+  DesktopLyricsSyncPayload,
   EnrichmentStatus,
   LibraryScanResult,
   LumenAPI,
@@ -142,6 +147,48 @@ const api: LumenAPI = {
   getFileImageUrl: (filePath: string) => `lumen-media://file?p=${encodePath(filePath)}`,
   getCacheStats: () => ipcRenderer.invoke('cache:stats'),
   clearCache: (kind) => ipcRenderer.invoke('cache:clear', kind),
+
+  // Desktop Floating Lyrics
+  toggleDesktopLyrics: (forceEnabled?: boolean) =>
+    ipcRenderer.invoke('desktop-lyrics:toggle', forceEnabled),
+  updateDesktopLyricsConfig: (patch: Partial<DesktopLyricsConfig>) =>
+    ipcRenderer.invoke('desktop-lyrics:update-config', patch),
+  resetDesktopLyricsPosition: () => ipcRenderer.invoke('desktop-lyrics:reset-position'),
+  syncDesktopLyricsState: (payload: DesktopLyricsSyncPayload) =>
+    ipcRenderer.send('desktop-lyrics:sync-state', payload),
+  syncDesktopLyricsClock: (payload: DesktopLyricsClockPayload) =>
+    ipcRenderer.send('desktop-lyrics:sync-clock', payload),
+  onDesktopLyricsRequestSync: (cb: () => void) => {
+    const handler = () => cb();
+    ipcRenderer.on('desktop-lyrics:request-sync', handler);
+    return () => ipcRenderer.removeListener('desktop-lyrics:request-sync', handler);
+  },
+  desktopLyricsGetInitial: () => ipcRenderer.invoke('desktop-lyrics:get-initial'),
+  onDesktopLyricsState: (cb: (payload: DesktopLyricsSyncPayload) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, payload: DesktopLyricsSyncPayload) =>
+      cb(payload);
+    ipcRenderer.on('desktop-lyrics:state', handler);
+    return () => ipcRenderer.removeListener('desktop-lyrics:state', handler);
+  },
+  onDesktopLyricsClock: (cb: (payload: DesktopLyricsClockPayload) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, payload: DesktopLyricsClockPayload) =>
+      cb(payload);
+    ipcRenderer.on('desktop-lyrics:clock', handler);
+    return () => ipcRenderer.removeListener('desktop-lyrics:clock', handler);
+  },
+  onDesktopLyricsConfig: (cb: (config: DesktopLyricsConfig) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, config: DesktopLyricsConfig) => cb(config);
+    ipcRenderer.on('desktop-lyrics:config', handler);
+    return () => ipcRenderer.removeListener('desktop-lyrics:config', handler);
+  },
+  desktopLyricsAction: (action: DesktopLyricsAction) =>
+    ipcRenderer.send('desktop-lyrics:action', action),
+  desktopLyricsDragStart: (edge?: DesktopLyricsResizeEdge) =>
+    ipcRenderer.send('desktop-lyrics:drag-start', edge ?? null),
+  desktopLyricsDragMove: () => ipcRenderer.send('desktop-lyrics:drag-move'),
+  desktopLyricsDragEnd: () => ipcRenderer.send('desktop-lyrics:drag-end'),
+  desktopLyricsSetHoverInteractive: (interactive: boolean) =>
+    ipcRenderer.send('desktop-lyrics:hover-interactive', interactive),
 };
 
 contextBridge.exposeInMainWorld('lumen', api);

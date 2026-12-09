@@ -4,12 +4,29 @@ import path from 'node:path';
 import type {
   AppSettings,
   AudioFxConfig,
+  DesktopLyricsConfig,
   DisplayConfig,
   ModuleKey,
   ModuleMaterialConfig,
   PerformanceConfig,
   ShortcutsConfig,
 } from '../../src/types/music';
+
+export function createDefaultDesktopLyrics(): DesktopLyricsConfig {
+  return {
+    enabled: false,
+    locked: false,
+    alwaysOnTop: true,
+    layout: 'two-line',
+    showTranslation: true,
+    showRomaji: false,
+    fontSize: 30,
+    colorPreset: 'album',
+    backgroundOpacity: 0,
+    strokeStrength: 'medium',
+    bounds: null,
+  };
+}
 
 export function createDefaultPerformance(): PerformanceConfig {
   return {
@@ -54,6 +71,8 @@ export function createDefaultShortcuts(): ShortcutsConfig {
       volumeDown: 'CommandOrControl+Alt+Down',
       toggleMute: 'CommandOrControl+Alt+S',
       toggleWindow: 'CommandOrControl+Alt+B',
+      toggleDesktopLyrics: 'CommandOrControl+Alt+D',
+      toggleDesktopLyricsLock: 'CommandOrControl+Alt+L',
     },
   };
 }
@@ -165,6 +184,7 @@ export function createDefaultSettings(): AppSettings {
     performance: createDefaultPerformance(),
     display: createDefaultDisplay(),
     audioFx: createDefaultAudioFx(),
+    desktopLyrics: createDefaultDesktopLyrics(),
     ...createDefaultAppearance(),
     volume: 0.8,
     shuffle: false,
@@ -201,6 +221,20 @@ function deepMergeSettings(base: AppSettings, saved: Partial<AppSettings>): AppS
     starfield: { ...base.starfield, ...(saved.starfield ?? {}) },
     background: { ...base.background, ...(saved.background ?? {}) },
     lyrics: { ...base.lyrics, ...(saved.lyrics ?? {}) },
+    desktopLyrics: {
+      ...base.desktopLyrics,
+      ...(saved.desktopLyrics ?? {}),
+      bounds:
+        saved.desktopLyrics?.bounds &&
+        typeof saved.desktopLyrics.bounds.x === 'number' &&
+        typeof saved.desktopLyrics.bounds.y === 'number' &&
+        typeof saved.desktopLyrics.bounds.width === 'number' &&
+        typeof saved.desktopLyrics.bounds.height === 'number'
+          ? { ...saved.desktopLyrics.bounds }
+          : saved.desktopLyrics?.bounds === null
+            ? null
+            : base.desktopLyrics.bounds,
+    },
     performance: { ...base.performance, ...(saved.performance ?? {}) },
     display: { ...base.display, ...(saved.display ?? {}) },
     audioFx: {

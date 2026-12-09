@@ -23,6 +23,8 @@ import type {
   AudioFxConfig,
   BackgroundMode,
   CacheStats,
+  DesktopLyricsConfig,
+  DesktopLyricsStroke,
   FlowingLightStyle,
   MaterialType,
   ModuleKey,
@@ -37,6 +39,7 @@ import {
   getAudioFxPresetLabel,
   REVERB_SPACE_LABELS,
 } from '../utils/audioDsp';
+import { DESKTOP_LYRICS_COLORS } from '../utils/desktopLyricsPresets';
 import { formatBytes } from '../utils/format';
 import {
   APPEARANCE_PRESETS,
@@ -62,6 +65,16 @@ const SHORTCUT_ITEMS: Array<{ action: ShortcutAction; label: string; desc: strin
   { action: 'volumeDown', label: '减小音量 (-10%)', desc: '全局降低播放音量' },
   { action: 'toggleMute', label: '静音 / 恢复', desc: '一键静音或取消静音' },
   { action: 'toggleWindow', label: '显示 / 隐藏主窗口', desc: '在托盘后台与前台之间快速切换' },
+  {
+    action: 'toggleDesktopLyrics',
+    label: '显示 / 隐藏桌面悬浮歌词',
+    desc: '在任意桌面、浏览器或游戏上方一键开关悬浮歌词栏',
+  },
+  {
+    action: 'toggleDesktopLyricsLock',
+    label: '锁定 / 解锁悬浮歌词穿透',
+    desc: '切换桌面悬浮歌词的鼠标穿透锁定状态，防止误触拖动',
+  },
 ];
 
 function formatAccelerator(acc: string): string {
@@ -1235,8 +1248,216 @@ export function SettingsView() {
         )}
 
         {/* TAB 4: Lyrics */}
-        {tab === 'lyrics' && (
-          <section className="settings-card surface-module surface-overlay">
+        {tab === 'lyrics' &&
+          (() => {
+            const dl: DesktopLyricsConfig = settings.desktopLyrics ?? {
+              enabled: false,
+              locked: false,
+              alwaysOnTop: true,
+              layout: 'two-line',
+              showTranslation: true,
+              showRomaji: false,
+              fontSize: 30,
+              colorPreset: 'album',
+              backgroundOpacity: 0,
+              strokeStrength: 'medium',
+              bounds: null,
+            };
+            const patchDl = (patch: Partial<DesktopLyricsConfig>) => {
+              void updateSettings({ desktopLyrics: { ...dl, ...patch } });
+            };
+
+            return (
+              <>
+                <section className="settings-card surface-module surface-overlay">
+                  <div className="settings-card__header">
+                    <div>
+                      <h3>桌面悬浮歌词栏</h3>
+                      <p>
+                        独立透明置顶窗口，支持逐字扫过、双语翻译、自由拖放缩放、鼠标穿透锁定，最小化到托盘后依然流畅同步
+                      </p>
+                    </div>
+                    <div className="view-actions">
+                      <button
+                        className="btn-glass"
+                        onClick={() => void window.lumen.resetDesktopLyricsPosition()}
+                        title="将悬浮歌词栏恢复到主屏幕底部居中位置"
+                      >
+                        <RotateCcw size={14} />
+                        重置位置
+                      </button>
+                      <Switch
+                        checked={dl.enabled}
+                        onChange={(v) => patchDl({ enabled: v })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-row__info">
+                      <span className="setting-row__label">锁定位置并开启鼠标穿透</span>
+                      <span className="setting-row__desc">
+                        开启后点击歌词将直接穿透至下方网页或游戏窗口；悬停顶部“解锁歌词”小标签或按快捷键即可解锁
+                      </span>
+                    </div>
+                    <Switch
+                      checked={dl.locked}
+                      onChange={(v) => patchDl({ locked: v })}
+                    />
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-row__info">
+                      <span className="setting-row__label">始终置顶显示</span>
+                      <span className="setting-row__desc">
+                        保持悬浮在普通窗口与无边框应用上方
+                      </span>
+                    </div>
+                    <Switch
+                      checked={dl.alwaysOnTop}
+                      onChange={(v) => patchDl({ alwaysOnTop: v })}
+                    />
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-row__info">
+                      <span className="setting-row__label">悬浮栏显示模式</span>
+                      <span className="setting-row__desc">
+                        双行模式优先显示“原句 + 中文译文”，无译文时自动预览下一句
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        className={`chip-btn ${dl.layout === 'two-line' ? 'chip-btn--active' : ''}`}
+                        onClick={() => patchDl({ layout: 'two-line' })}
+                      >
+                        双行显示
+                      </button>
+                      <button
+                        className={`chip-btn ${dl.layout === 'single-line' ? 'chip-btn--active' : ''}`}
+                        onClick={() => patchDl({ layout: 'single-line' })}
+                      >
+                        单行精简
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-row__info">
+                      <span className="setting-row__label">在悬浮栏显示中文译文</span>
+                    </div>
+                    <Switch
+                      checked={dl.showTranslation}
+                      onChange={(v) => patchDl({ showTranslation: v })}
+                    />
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-row__info">
+                      <span className="setting-row__label">在悬浮栏显示日文罗马音</span>
+                    </div>
+                    <Switch
+                      checked={dl.showRomaji}
+                      onChange={(v) => patchDl({ showRomaji: v })}
+                    />
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-row__info">
+                      <span className="setting-row__label">悬浮歌词字号</span>
+                      <span className="setting-row__desc">
+                        支持 18px ～ 52px，悬停悬浮栏按住 Ctrl + 滚轮也可即时缩放
+                      </span>
+                    </div>
+                    <div className="slider-control">
+                      <input
+                        type="range"
+                        className="apple-slider"
+                        min={18}
+                        max={52}
+                        step={1}
+                        value={dl.fontSize}
+                        onChange={(e) => patchDl({ fontSize: parseInt(e.target.value, 10) })}
+                      />
+                      <span className="slider-val">{dl.fontSize} px</span>
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-row__info">
+                      <span className="setting-row__label">演唱高亮配色</span>
+                      <span className="setting-row__desc">
+                        默认跟随当前歌曲封面主色提亮，也可固定为高对比纯色
+                      </span>
+                    </div>
+                    <div className="color-swatches">
+                      {DESKTOP_LYRICS_COLORS.map((c) => (
+                        <button
+                          key={c.id}
+                          className={`color-dot ${dl.colorPreset === c.id ? 'color-dot--active' : ''}`}
+                          style={{ background: c.swatch }}
+                          onClick={() => patchDl({ colorPreset: c.id })}
+                          title={c.name}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-row__info">
+                      <span className="setting-row__label">静默背景透明度</span>
+                      <span className="setting-row__desc">
+                        0% 为纯文字悬浮（仅悬停时显出玻璃边框与控制条），调高可常驻半透暗色底栏
+                      </span>
+                    </div>
+                    <div className="slider-control">
+                      <input
+                        type="range"
+                        className="apple-slider"
+                        min={0}
+                        max={0.85}
+                        step={0.05}
+                        value={dl.backgroundOpacity}
+                        onChange={(e) =>
+                          patchDl({ backgroundOpacity: parseFloat(e.target.value) })
+                        }
+                      />
+                      <span className="slider-val">
+                        {Math.round(dl.backgroundOpacity * 100)}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-row__info">
+                      <span className="setting-row__label">文字描边与阴影对比度</span>
+                      <span className="setting-row__desc">
+                        浅色网页或明亮桌面壁纸上建议选择“标准”或“高对比”
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      {(
+                        [
+                          ['subtle', '柔和'],
+                          ['medium', '标准'],
+                          ['strong', '高对比'],
+                        ] as Array<[DesktopLyricsStroke, string]>
+                      ).map(([strength, label]) => (
+                        <button
+                          key={strength}
+                          className={`chip-btn ${
+                            dl.strokeStrength === strength ? 'chip-btn--active' : ''
+                          }`}
+                          onClick={() => patchDl({ strokeStrength: strength })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+
+                <section className="settings-card surface-module surface-overlay">
             <div className="settings-card__header">
               <div>
                 <h3>滚动歌词与翻译设置</h3>
@@ -1459,7 +1680,9 @@ export function SettingsView() {
               </div>
             </div>
           </section>
-        )}
+              </>
+            );
+          })()}
 
         {/* TAB 4.5: Audio FX & 10-Band Equalizer */}
         {tab === 'audio' &&

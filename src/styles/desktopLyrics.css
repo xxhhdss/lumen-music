@@ -1,0 +1,438 @@
+/* ==========================================================================
+   Lumen Music — Floating Desktop Lyrics Window
+   Transparent always-on-top overlay with click-through lock & karaoke sweep
+   ========================================================================== */
+
+html.desktop-lyrics-mode,
+html.desktop-lyrics-mode body,
+html.desktop-lyrics-mode #root {
+  background: transparent !important;
+  overflow: hidden !important;
+  width: 100%;
+  height: 100%;
+}
+
+.dl-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 36px 26px 14px;
+  border-radius: 18px;
+  background: rgba(12, 13, 20, var(--dl-bg-alpha, 0));
+  border: 1px solid transparent;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+  user-select: none;
+  overflow: hidden;
+}
+
+.dl-root--unlocked {
+  cursor: grab;
+}
+
+.dl-root--dragging {
+  cursor: grabbing;
+}
+
+.dl-root--hovered {
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 32px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(16px) saturate(160%);
+}
+
+/* Text shadow / stroke presets for guaranteed legibility over both light & dark desktops */
+.dl-stroke--subtle {
+  --dl-base-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.85),
+    0 3px 12px rgba(0, 0, 0, 0.62);
+}
+
+.dl-stroke--medium {
+  --dl-base-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.96),
+    0 -1px 2px rgba(0, 0, 0, 0.72),
+    1px 0 2px rgba(0, 0, 0, 0.76),
+    -1px 0 2px rgba(0, 0, 0, 0.76),
+    0 3px 14px rgba(0, 0, 0, 0.78);
+}
+
+.dl-stroke--strong {
+  --dl-base-shadow:
+    0 1.5px 2px rgba(0, 0, 0, 0.98),
+    0 -1.5px 2px rgba(0, 0, 0, 0.92),
+    1.5px 0 2px rgba(0, 0, 0, 0.92),
+    -1.5px 0 2px rgba(0, 0, 0, 0.92),
+    1px 1px 2px rgba(0, 0, 0, 0.94),
+    -1px -1px 2px rgba(0, 0, 0, 0.94),
+    0 4px 16px rgba(0, 0, 0, 0.88);
+}
+
+/* Hover Toolbar */
+.dl-toolbar {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translate(-50%, -4px);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(16, 17, 26, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 20;
+}
+
+.dl-toolbar--visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
+.dl-toolbar__grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.4);
+  padding: 0 3px 0 2px;
+  pointer-events: none;
+}
+
+.dl-toolbar__sep {
+  width: 1px;
+  height: 13px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 0 3px;
+}
+
+.dl-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.78);
+  transition:
+    background 0.14s ease,
+    color 0.14s ease,
+    transform 0.12s ease;
+}
+
+.dl-tool-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+}
+
+.dl-tool-btn:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+.dl-tool-btn--play {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.dl-tool-btn--play:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.dl-tool-btn--active {
+  color: var(--dl-active-color, #ff6b86);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.dl-tool-btn--text {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.dl-tool-btn--close:hover:not(:disabled) {
+  background: rgba(250, 45, 72, 0.35);
+  color: #fff;
+}
+
+/* Locked Smart Unlock Pill */
+.dl-unlock-bar {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 2px;
+}
+
+.dl-unlock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(16, 17, 26, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11.5px;
+  font-weight: 600;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    transform 0.14s ease;
+}
+
+.dl-unlock-pill:hover {
+  background: rgba(250, 45, 72, 0.85);
+  border-color: rgba(255, 255, 255, 0.32);
+  transform: scale(1.03);
+}
+
+/* Lyrics Content Area */
+.dl-content {
+  width: 100%;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.dl-romaji {
+  font-size: var(--dl-romaji-font-size, 13px);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: rgba(255, 255, 255, 0.82);
+  text-shadow: var(--dl-base-shadow);
+  line-height: 1.25;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dl-primary {
+  font-size: var(--dl-font-size, 30px);
+  font-weight: 800;
+  line-height: 1.26;
+  letter-spacing: -0.012em;
+  max-width: 100%;
+  text-wrap: balance;
+  word-break: break-word;
+  animation: dl-line-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dl-primary--meta {
+  font-size: max(18px, calc(var(--dl-font-size, 30px) * 0.84));
+}
+
+@keyframes dl-line-in {
+  from {
+    opacity: 0.55;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dl-line__solid {
+  color: var(--dl-active-color, #ffffff);
+  text-shadow:
+    var(--dl-base-shadow),
+    0 0 16px var(--dl-glow-color, rgba(250, 45, 72, 0.45));
+}
+
+/* Dual-layer clip-path word-by-word karaoke illumination (crisp outline + fluid sweep) */
+.dl-wbw-line {
+  display: inline;
+}
+
+.dl-wbw-tok {
+  position: relative;
+  display: inline-block;
+  white-space: pre-wrap;
+  vertical-align: baseline;
+}
+
+.dl-wbw-tok__base {
+  color: rgba(255, 255, 255, 0.84);
+  text-shadow: var(--dl-base-shadow);
+}
+
+.dl-wbw-tok__fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--dl-active-color, #ffffff);
+  text-shadow: 0 0 12px var(--dl-glow-color, rgba(250, 45, 72, 0.56));
+  pointer-events: none;
+}
+
+.dl-wbw-tok__fill--sweeping {
+  text-shadow: 0 0 6px var(--dl-glow-color, rgba(250, 45, 72, 0.45));
+}
+
+/* Secondary line (Translation or Next Line Preview) */
+.dl-secondary {
+  font-size: var(--dl-sub-font-size, 17px);
+  font-weight: 600;
+  line-height: 1.32;
+  max-width: 100%;
+  text-wrap: balance;
+  word-break: break-word;
+  text-shadow: var(--dl-base-shadow);
+}
+
+.dl-secondary--trans {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.dl-secondary--next {
+  color: rgba(255, 255, 255, 0.64);
+  font-weight: 500;
+}
+
+.dl-secondary--meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.dl-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.dl-idle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: max(16px, calc(var(--dl-font-size, 30px) * 0.66));
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: var(--dl-base-shadow);
+}
+
+.dl-idle__note {
+  color: var(--dl-active-color, #fa2d48);
+}
+
+.dl-intro-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dl-intro-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dl-active-color, #fff);
+  box-shadow: 0 0 8px var(--dl-glow-color, rgba(250, 45, 72, 0.6));
+  animation: dl-dot-pulse 1.3s ease-in-out infinite;
+}
+
+.dl-intro-dots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.dl-intro-dots span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes dl-dot-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+/* Custom Edge Resize Handles (invisible unless hovered on edges) */
+.dl-resize {
+  position: absolute;
+  z-index: 15;
+}
+
+.dl-resize--left {
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 7px;
+  cursor: ew-resize;
+}
+
+.dl-resize--right {
+  top: 10px;
+  bottom: 10px;
+  right: 0;
+  width: 7px;
+  cursor: ew-resize;
+}
+
+.dl-resize--bottom {
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 7px;
+  cursor: ns-resize;
+}
+
+.dl-resize--bottom-left {
+  left: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nesw-resize;
+}
+
+.dl-resize--bottom-right {
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+}
+
+.dl-root--hovered .dl-resize--bottom-right::after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid rgba(255, 255, 255, 0.36);
+  border-bottom: 2px solid rgba(255, 255, 255, 0.36);
+  border-bottom-right-radius: 2px;
+}
