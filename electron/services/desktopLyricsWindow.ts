@@ -123,15 +123,18 @@ export class DesktopLyricsWindowManager {
       frame: false,
       transparent: true,
       hasShadow: false,
+      roundedCorners: false,
       thickFrame: false,
       resizable: false,
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
+      focusable: false,
       skipTaskbar: true,
+      autoHideMenuBar: true,
       alwaysOnTop: this.config.alwaysOnTop,
       show: false,
-      title: 'Lumen Music - 桌面歌词',
+      title: '',
       webPreferences: {
         preload: path.join(__dirname, 'preload.cjs'),
         contextIsolation: true,
@@ -141,6 +144,8 @@ export class DesktopLyricsWindowManager {
       },
     });
 
+    win.setMenu(null);
+    win.on('page-title-updated', (e) => e.preventDefault());
     this.win = win;
     this.applyTopmost(win, this.config.alwaysOnTop);
 
@@ -213,7 +218,9 @@ export class DesktopLyricsWindowManager {
       } else {
         win.setAlwaysOnTop(false);
       }
-      win.setVisibleOnAllWorkspaces(alwaysOnTop, { visibleOnFullScreen: true });
+      if (process.platform !== 'win32') {
+        win.setVisibleOnAllWorkspaces(alwaysOnTop, { visibleOnFullScreen: true });
+      }
     } catch {
       try {
         win.setAlwaysOnTop(alwaysOnTop);

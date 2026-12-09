@@ -120,6 +120,7 @@ export function DesktopLyricsApp() {
 
   useEffect(() => {
     document.documentElement.classList.add('desktop-lyrics-mode');
+    document.title = '';
     return () => {
       document.documentElement.classList.remove('desktop-lyrics-mode');
     };

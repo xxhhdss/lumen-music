@@ -7,7 +7,7 @@
 **An Apple Music–inspired local lossless desktop music player · Word-by-Word Bilingual Lyrics · Real-Time Spatial Audio DSP · Dynamic Flowing Light & Starfield UI**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Electron](https://img.shields.io/badge/Electron-35-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![Electron](https://img.shields.io/badge/Electron-36-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![CI](https://github.com/xxhhdss/lumen-music/actions/workflows/ci.yml/badge.svg)](https://github.com/xxhhdss/lumen-music/actions/workflows/ci.yml)
@@ -37,6 +37,7 @@
 - **Apple Music Sing–Style Word Reveal**: Smoothly sweeps and reveals lyrics using true millisecond word-level timestamps (`YRC` / `KRC`), with natural vocal-pacing simulation for line-level LRC files.
 - **Translations & Romaji**: Preserves human translations and romaji, bridges NetEase `LRC → YRC` translation timelines, and auto-translates missing foreign lyrics with permanent local caching.
 - **Latency Compensation & Fine Controls**: Automatically compensates for Web Audio & audio-device output latency (`baseLatency + outputLatency`), and provides per-track offset (`±0.1s / ±0.5s`), global Bluetooth/DAC offset (`±0.05s`), live lyrics font sizing (`16px–44px`), candidate switching, and `.lrc` export.
+- **Floating Desktop Lyrics Overlay**: Independent always-on-top transparent lyrics bar with word-by-word karaoke sweep, two-line / single-line layouts, translations & romaji, 6 color presets, drag & edge resize, and **click-through lock mode** that stays smoothly synced even when the main window is minimized to the tray.
 
 ### 3. Real-Time Web Audio Spatial DSP & 10-Band EQ
 - **9 Built-In Sound Presets**: Lossless Bypass, Dolby Atmos–style Spatial, 360° Surround, 3D Flowing Orbit (8D), Live Concert Hall, Deep Bass+, Clear Vocals, Hi-Fi Reference, and Ethereal Cosmos.
@@ -60,7 +61,7 @@
 
 | Layer | Technology |
 |---|---|
-| Desktop Shell | [Electron 35](https://www.electronjs.org/) (custom `lumen-media://` streaming protocol, single-instance lock, native tray & global shortcuts) |
+| Desktop Shell | [Electron 36](https://www.electronjs.org/) (custom `lumen-media://` streaming protocol, transparent floating lyrics overlay, single-instance lock, native tray & global shortcuts) |
 | Frontend | [React 19](https://react.dev/) + [TypeScript 5.8](https://www.typescriptlang.org/) + [Vite 6](https://vite.dev/) + [Lucide Icons](https://lucide.dev/) |
 | Main Process Bundler | [esbuild](https://esbuild.github.io/) |
 | Audio Engine | Web Audio API (Mid/Side spatial matrix, ConvolverNode reverb, 3D Panner, 10-band BiquadFilter EQ, DynamicsCompressor limiter) |
@@ -131,6 +132,8 @@ All global shortcuts can be re-recorded or disabled in **Appearance & Settings �
 | Volume Down | `Ctrl + Alt + Down` |
 | Toggle Mute | `Ctrl + Alt + S` |
 | Show / Hide Window | `Ctrl + Alt + B` |
+| Toggle Floating Desktop Lyrics | `Ctrl + Alt + D` |
+| Lock / Unlock Floating Lyrics Click-Through | `Ctrl + Alt + L` |
 | Toggle Fullscreen (In-App) | `F11` / `Esc` |
 | UI Zoom (In-App) | `Ctrl + +` / `Ctrl + -` / `Ctrl + 0` |
 
@@ -144,8 +147,9 @@ lumen-music/
 │   ├── main.ts                  # Window lifecycle, IPC handlers, zoom & fullscreen scaling
 │   ├── preload.ts               # Safe contextBridge API exposure
 │   └── services/
-│       ├── audioSniff.ts        # Magic-byte audio container sniffer & raw embedded lyrics extractor
-│       ├── enrichmentService.ts # Background silent cover & lyrics enrichment queue
+│       ├── audioSniff.ts           # Magic-byte audio container sniffer & raw embedded lyrics extractor
+│       ├── desktopLyricsWindow.ts  # Transparent floating desktop lyrics overlay, drag/resize & click-through
+│       ├── enrichmentService.ts    # Background silent cover & lyrics enrichment queue
 │       ├── libraryService.ts    # Multi-folder scanner, metadata cache & folder watcher
 │       ├── lyricsService.ts     # Multi-source lyrics (YRC/KRC/QQ/LRCLIB) matcher & translator
 │       ├── mediaProtocol.ts     # Custom lumen-media:// streaming audio & cover protocol

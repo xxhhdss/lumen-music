@@ -9,7 +9,7 @@
 *An Apple Music–inspired local lossless desktop music player built with Electron, React, TypeScript, and Web Audio DSP.*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Electron](https://img.shields.io/badge/Electron-35-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![Electron](https://img.shields.io/badge/Electron-36-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![CI](https://github.com/xxhhdss/lumen-music/actions/workflows/ci.yml/badge.svg)](https://github.com/xxhhdss/lumen-music/actions/workflows/ci.yml)
@@ -39,6 +39,7 @@
 - **Apple Music Sing 逐字动效**：支持真实逐字毫秒时间轴（YRC / KRC）平滑扫过与渐显效果，无逐字轴时按自然唱速与停顿智能律动模拟。
 - **双语翻译与罗马音**：保留人工中文译文与罗马音，支持网易云 `LRC → YRC` 译文时间轴桥接，缺失译文时支持自动翻译并永久本地缓存。
 - **精准同步与自由微调**：实时补偿 Web Audio 与音频设备硬件输出延迟（`baseLatency + outputLatency`），支持**单曲时间偏移（±0.1s / ±0.5s）**、**全局蓝牙/声卡补偿（±0.05s）**、**字体大小实时调节（16px–44px）**、候选歌词切换与 `.lrc` 导出。
+- **独立桌面悬浮歌词栏**：置顶透明悬浮窗，支持逐字流光扫过、双行/单行模式、中文译文与罗马音、6 套高亮配色、自由拖放与边缘缩放、**鼠标穿透锁定**（悬停顶部小标签或快捷键即可解锁），即使主窗口最小化至托盘依然流畅同步。
 
 ### 3. 实时 Web Audio 空间声效与 10 段均衡器
 - **9 种内置声效预设**：原声直通（无损零染色）、杜比全景声效、360° 空间环绕、3D 流动环绕（8D 环耳）、Live 音乐厅、超重低音、清澈人声、Hi-Fi 透明解析、空灵星穹。
@@ -62,7 +63,7 @@
 
 | 层级 | 技术方案 |
 |---|---|
-| 桌面容器 | [Electron 35](https://www.electronjs.org/)（自定义 `lumen-media://` 本地流媒体协议、单实例锁、原生托盘与全局快捷键） |
+| 桌面容器 | [Electron 36](https://www.electronjs.org/)（自定义 `lumen-media://` 本地流媒体协议、独立透明悬浮歌词窗、单实例锁、原生托盘与全局快捷键） |
 | 前端界面 | [React 19](https://react.dev/) + [TypeScript 5.8](https://www.typescriptlang.org/) + [Vite 6](https://vite.dev/) + [Lucide Icons](https://lucide.dev/) |
 | 主进程打包 | [esbuild](https://esbuild.github.io/) |
 | 音频处理 | Web Audio API（Mid/Side 空间矩阵、卷积混响、3D Panner、10 段 BiquadFilter EQ、动态限幅器） |
@@ -133,6 +134,8 @@ Windows 下完成构建后，也可直接双击根目录的 `Lumen Music.exe` �
 | 音量减 | `Ctrl + Alt + Down` |
 | 静音切换 | `Ctrl + Alt + S` |
 | 显示 / 隐藏主窗口 | `Ctrl + Alt + B` |
+| 显示 / 隐藏桌面悬浮歌词 | `Ctrl + Alt + D` |
+| 锁定 / 解锁悬浮歌词穿透 | `Ctrl + Alt + L` |
 | 沉浸全屏切换（窗口内） | `F11` / `Esc` |
 | 界面缩放（窗口内） | `Ctrl + +` / `Ctrl + -` / `Ctrl + 0` |
 
@@ -146,8 +149,9 @@ lumen-music/
 │   ├── main.ts                  # 窗口生命周期、IPC 路由、缩放与全屏适配
 │   ├── preload.ts               # contextBridge 安全 API 暴露
 │   └── services/
-│       ├── audioSniff.ts        # 音频容器文件头魔数嗅探与原始内嵌歌词提取
-│       ├── enrichmentService.ts # 后台静默补全封面与歌词队列
+│       ├── audioSniff.ts           # 音频容器文件头魔数嗅探与原始内嵌歌词提取
+│       ├── desktopLyricsWindow.ts  # 独立透明桌面悬浮歌词窗生命周期、拖放缩放与鼠标穿透
+│       ├── enrichmentService.ts    # 后台静默补全封面与歌词队列
 │       ├── libraryService.ts    # 多目录扫描、元数据缓存与文件夹监听
 │       ├── lyricsService.ts     # 多源歌词（YRC/KRC/QQ/LRCLIB）匹配与翻译引擎
 │       ├── mediaProtocol.ts     # 自定义 lumen-media:// 音频与封面流协议
