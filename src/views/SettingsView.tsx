@@ -59,7 +59,7 @@ type SettingsTab =
 
 const SHORTCUT_ITEMS: Array<{ action: ShortcutAction; label: string; desc: string }> = [
   { action: 'playPause', label: '播放 / 暂停', desc: '全局切换当前音乐播放状态' },
-  { action: 'prevTrack', label: '上一首', desc: '切换到上一首歌曲（或重播当前曲目）' },
+  { action: 'prevTrack', label: '上一首', desc: '立即切换到上一首歌曲（随机模式下回溯播放历史）' },
   { action: 'nextTrack', label: '下一首', desc: '切换到下一首歌曲' },
   { action: 'volumeUp', label: '增大音量 (+10%)', desc: '全局提高播放音量' },
   { action: 'volumeDown', label: '减小音量 (-10%)', desc: '全局降低播放音量' },

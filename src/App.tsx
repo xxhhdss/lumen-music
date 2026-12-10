@@ -56,7 +56,7 @@ function PlayerShell() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable ||
-          target.dataset.shortcutRecorder === 'true')
+          target.dataset?.shortcutRecorder === 'true')
       ) {
         return;
       }

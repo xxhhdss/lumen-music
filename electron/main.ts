@@ -26,7 +26,7 @@ import { ShortcutManager, TrayManager } from './services/trayAndShortcuts';
 registerMediaScheme();
 
 // Prevent Windows 10/11 Chromium occlusion tracking from stranding tray-hidden
-// windows on a blank white surface when restored after games, lockscreen, or long idle.
+// windows on a blank surface (#09090d / #ffffff) when restored after games, lockscreen, or long idle.
 // Lumen Music manages its own focus/hide canvas sleep explicitly via IPC.
 if (process.platform === 'win32') {
   const existingDisabled = app.commandLine.getSwitchValue('disable-features');
@@ -191,15 +191,112 @@ function recoverMainWindowRenderer(reason: string): void {
   }
 }
 
-function scheduleWhiteSurfaceWatchdog(): void {
+function getDpiAlignmentStep(scaleFactor: number): number {
+  if (Math.abs(scaleFactor - 1.5) < 0.01) return 2;
+  if (Math.abs(scaleFactor - 1.25) < 0.01 || Math.abs(scaleFactor - 1.75) < 0.01) return 4;
+  return 2;
+}
+
+function alignDipForScale(val: number, scaleFactor: number): number {
+  const step = getDpiAlignmentStep(scaleFactor);
+  return Math.round(val / step) * step;
+}
+
+function performZeroDriftResizeKick(win: BrowserWindow, allowMaximizedToggle = false): void {
+  if (win.isDestroyed() || win.webContents.isDestroyed() || !win.isVisible() || win.isMinimized()) {
+    return;
+  }
+  const wc = win.webContents;
+  if (win.isFullScreen()) {
+    try {
+      wc.invalidate();
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  if (win.isMaximized()) {
+    if (allowMaximizedToggle) {
+      try {
+        win.unmaximize();
+        setTimeout(() => {
+          if (!win.isDestroyed() && !wc.isDestroyed()) {
+            win.maximize();
+            try {
+              wc.invalidate();
+            } catch {
+              // ignore
+            }
+            sendToRenderer('window:force-repaint');
+          }
+        }, 36);
+      } catch {
+        // ignore
+      }
+    }
+    return;
+  }
+
+  try {
+    const cur = win.getBounds();
+    const sf = screen.getDisplayMatching(cur).scaleFactor || 1;
+    const step = getDpiAlignmentStep(sf);
+    const snapped = {
+      x: alignDipForScale(cur.x, sf),
+      y: alignDipForScale(cur.y, sf),
+      width: alignDipForScale(cur.width, sf),
+      height: alignDipForScale(cur.height, sf),
+    };
+    win.setBounds({ ...snapped, height: snapped.height + step });
+    setTimeout(() => {
+      if (!win.isDestroyed() && !wc.isDestroyed() && !win.isMaximized() && !win.isFullScreen()) {
+        try {
+          win.setBounds(snapped);
+          wc.invalidate();
+        } catch {
+          // ignore
+        }
+        sendToRenderer('window:force-repaint');
+      }
+    }, 28);
+  } catch {
+    // ignore
+  }
+}
+
+function recreateMainWindow(reason: string): void {
+  if (!canAutoRecoverRenderer()) {
+    console.warn('[MainWindow] Skipping recreate due to rate limit:', reason);
+    return;
+  }
+  console.warn('[MainWindow] Recreating BrowserWindow to recover orphaned GPU surface:', reason);
+  let savedBounds: Electron.Rectangle | undefined;
+  let wasMaximized = false;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    wasMaximized = mainWindow.isMaximized();
+    if (!wasMaximized && !mainWindow.isFullScreen()) {
+      savedBounds = mainWindow.getBounds();
+    }
+    const oldWin = mainWindow;
+    mainWindow = null;
+    try {
+      oldWin.destroy();
+    } catch {
+      // ignore
+    }
+  }
+  createWindow(savedBounds, wasMaximized);
+}
+
+function scheduleSurfaceHealthWatchdog(attempt = 0): void {
   if (whiteCheckTimer) {
     clearTimeout(whiteCheckTimer);
     whiteCheckTimer = null;
   }
   if (process.platform !== 'win32') return;
   if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) return;
-  if (settingsStore?.get().background?.mode === 'custom-image') return;
 
+  const delayMs = attempt === 0 ? 420 : attempt === 1 ? 520 : 1200;
   whiteCheckTimer = setTimeout(async () => {
     whiteCheckTimer = null;
     if (
@@ -212,6 +309,30 @@ function scheduleWhiteSurfaceWatchdog(): void {
     ) {
       return;
     }
+
+    const handleUnhealthySurface = (reason: string) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (attempt === 0) {
+        // Stage 1: non-destructive real LocalSurfaceId resize kick (keeps audio playing uninterrupted)
+        console.warn('[MainWindow] Blank/dead surface detected (Stage 1 resize recovery):', reason);
+        performZeroDriftResizeKick(mainWindow, true);
+        try {
+          mainWindow.webContents.invalidate();
+        } catch {
+          // ignore
+        }
+        sendToRenderer('window:force-repaint');
+        scheduleSurfaceHealthWatchdog(1);
+      } else if (attempt === 1) {
+        // Stage 2: reload renderer if Stage 1 resize did not restore presentation
+        recoverMainWindowRenderer(`blank-surface-stage2:${reason}`);
+        scheduleSurfaceHealthWatchdog(2);
+      } else {
+        // Stage 3: HWND DirectComposition/DXGI surface is permanently orphaned -> recreate BrowserWindow
+        recreateMainWindow(`blank-surface-stage3:${reason}`);
+      }
+    };
+
     try {
       if (mainWindow.webContents.isCrashed()) {
         recoverMainWindowRenderer('crashed-on-show');
@@ -229,38 +350,72 @@ function scheduleWhiteSurfaceWatchdog(): void {
         return;
       }
 
-      // Check 5 spread sample pixels; Lumen Music is dark-themed so 5/5 pure #FFFFFF indicates
-      // a dead/evicted Windows DirectComposition swapchain rather than valid rendered UI.
-      const img = await mainWindow.webContents.capturePage();
+      // Capture the presented compositor surface. If DelegatedFrameHost has no embedded surface,
+      // capturePage() rejects ("Current display surface not available for capture"), stalls, or
+      // returns a completely flat uniform solid frame (#09090d / #07070b / #000000 / #ffffff).
+      let img: Electron.NativeImage | null;
+      try {
+        img = await Promise.race<Electron.NativeImage | null>([
+          mainWindow.webContents.capturePage(),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+        ]);
+      } catch (capErr) {
+        const msg = capErr instanceof Error ? capErr.message : String(capErr);
+        handleUnhealthySurface(`capturePage-failed:${msg}`);
+        return;
+      }
+
+      if (!img) {
+        handleUnhealthySurface('capturePage-timeout');
+        return;
+      }
+
       const { width, height } = img.getSize();
-      if (width < 64 || height < 64) return;
+      if (width < 64 || height < 64) {
+        handleUnhealthySurface(`empty-capture-size:${width}x${height}`);
+        return;
+      }
       const bmp = img.toBitmap(); // BGRA 32-bit
       if (bmp.length < width * height * 4) return;
-      const points: Array<[number, number]> = [
-        [20, 20],
-        [width - 21, 20],
-        [Math.floor(width / 2), Math.floor(height / 2)],
-        [20, height - 21],
-        [width - 21, height - 21],
-      ];
-      let allPureWhite = true;
-      for (const [x, y] of points) {
-        const idx = (y * width + x) * 4;
-        if (bmp[idx] < 252 || bmp[idx + 1] < 252 || bmp[idx + 2] < 252) {
-          allPureWhite = false;
-          break;
+
+      const xs = [24, Math.floor(width / 2), width - 25];
+      const ys = [24, Math.floor(height / 2), height - 25];
+      let minB = 255;
+      let maxB = 0;
+      let minG = 255;
+      let maxG = 0;
+      let minR = 255;
+      let maxR = 0;
+
+      for (const y of ys) {
+        for (const x of xs) {
+          const idx = (y * width + x) * 4;
+          const b = bmp[idx];
+          const g = bmp[idx + 1];
+          const r = bmp[idx + 2];
+          if (b < minB) minB = b;
+          if (b > maxB) maxB = b;
+          if (g < minG) minG = g;
+          if (g > maxG) maxG = g;
+          if (r < minR) minR = r;
+          if (r > maxR) maxR = r;
         }
       }
-      if (allPureWhite) {
-        recoverMainWindowRenderer('white-surface-detected-on-show');
+
+      const isFlatUniformSurface =
+        maxR - minR <= 3 && maxG - minG <= 3 && maxB - minB <= 3;
+
+      if (isFlatUniformSurface) {
+        handleUnhealthySurface(`uniform-flat-rgb(${minR},${minG},${minB})`);
       }
-    } catch {
-      // ignore transient capture errors
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      handleUnhealthySurface(`watchdog-exception:${msg}`);
     }
-  }, 420);
+  }, delayMs);
 }
 
-function kickMainWindowRepaint(forceSurfaceReset = false): void {
+function kickMainWindowRepaint(forceSurfaceReset = false, allowMaximizedToggle = false): void {
   if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
   const win = mainWindow;
   const wc = win.webContents;
@@ -271,7 +426,7 @@ function kickMainWindowRepaint(forceSurfaceReset = false): void {
   }
 
   const now = Date.now();
-  const isDuplicateKick = now - lastRepaintKickAt < 140;
+  const isDuplicateKick = now - lastRepaintKickAt < 160;
   lastRepaintKickAt = now;
 
   try {
@@ -284,27 +439,12 @@ function kickMainWindowRepaint(forceSurfaceReset = false): void {
   sendToRenderer('window:force-repaint');
   applyDisplayZoom(win, true);
 
-  // Zero-drift compositor surface commit kick (forces Blink + Viz to allocate a fresh frame
-  // without altering Win32 window bounds on fractional DPI scaling).
+  // Trigger a genuine zero-drift DPI-aligned OS resize to force Chromium's
+  // RenderWidgetHostViewAura to allocate a fresh LocalSurfaceId & GPU swapchain
+  // after FrameEvictor culling or hybrid-GPU switching, without interrupting playback.
   if (forceSurfaceReset && !isDuplicateKick) {
     needsGpuSurfaceRecovery = false;
-    try {
-      const targetZoom = computeDisplayState(win).effectiveZoom;
-      wc.setZoomFactor(Math.max(0.5, targetZoom - 0.001));
-      setTimeout(() => {
-        if (!win.isDestroyed() && !wc.isDestroyed()) {
-          try {
-            wc.setZoomFactor(computeDisplayState(win).effectiveZoom);
-            wc.invalidate();
-          } catch {
-            // ignore
-          }
-          sendToRenderer('window:force-repaint');
-        }
-      }, 32);
-    } catch {
-      // ignore
-    }
+    performZeroDriftResizeKick(win, allowMaximizedToggle);
   }
 
   setTimeout(() => {
@@ -315,24 +455,28 @@ function kickMainWindowRepaint(forceSurfaceReset = false): void {
         // ignore
       }
     }
-  }, 120);
+  }, 140);
 
-  scheduleWhiteSurfaceWatchdog();
+  scheduleSurfaceHealthWatchdog(0);
 }
 
-function showMainWindow(): void {
+function showMainWindow(forceFullRefresh = false): void {
   if (!mainWindow || mainWindow.isDestroyed()) {
     createWindow();
     return;
   }
   const shouldRecoverSurface =
-    mainWasHiddenOrMinimized || needsGpuSurfaceRecovery || !mainWindow.isVisible() || mainWindow.isMinimized();
+    forceFullRefresh ||
+    mainWasHiddenOrMinimized ||
+    needsGpuSurfaceRecovery ||
+    !mainWindow.isVisible() ||
+    mainWindow.isMinimized();
   mainWasHiddenOrMinimized = false;
 
   if (mainWindow.isMinimized()) mainWindow.restore();
   if (!mainWindow.isVisible()) mainWindow.show();
   mainWindow.focus();
-  kickMainWindowRepaint(shouldRecoverSurface);
+  kickMainWindowRepaint(shouldRecoverSurface, forceFullRefresh);
 }
 
 function toggleMainWindow(): void {
@@ -420,12 +564,28 @@ function resolveBuildAsset(fileName: string): string {
   return path.join(__dirname, '../build', fileName);
 }
 
-function createWindow(): void {
+function createWindow(restoreBounds?: Electron.Rectangle, restoreMaximized = false): void {
   const settings = settingsStore.get();
   const iconPath = resolveBuildAsset('icon.ico');
-  mainWindow = new BrowserWindow({
-    width: 1360,
-    height: 860,
+  const primary = screen.getPrimaryDisplay();
+  const sf = primary.scaleFactor || 1;
+  const wa = primary.workArea;
+  const initWidth = alignDipForScale(restoreBounds?.width ?? BASE_WINDOW_WIDTH, sf);
+  const initHeight = alignDipForScale(restoreBounds?.height ?? BASE_WINDOW_HEIGHT, sf);
+  const initX = alignDipForScale(
+    restoreBounds?.x ?? wa.x + Math.round((wa.width - initWidth) / 2),
+    sf
+  );
+  const initY = alignDipForScale(
+    restoreBounds?.y ?? wa.y + Math.round((wa.height - initHeight) / 2),
+    sf
+  );
+
+  const win = new BrowserWindow({
+    x: initX,
+    y: initY,
+    width: initWidth,
+    height: initHeight,
     minWidth: 980,
     minHeight: 650,
     frame: false,
@@ -441,11 +601,14 @@ function createWindow(): void {
       webSecurity: true,
     },
   });
+  mainWindow = win;
 
-  applyWindowMaterial(mainWindow, settings.windowMaterial, true);
+  applyWindowMaterial(win, settings.windowMaterial, true);
 
-  mainWindow.once('ready-to-show', () => {
-    mainWindow?.show();
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed()) return;
+    if (restoreMaximized) win.maximize();
+    win.show();
   });
 
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
@@ -565,7 +728,9 @@ function createWindow(): void {
       clearTimeout(whiteCheckTimer);
       whiteCheckTimer = null;
     }
-    mainWindow = null;
+    if (mainWindow === win) {
+      mainWindow = null;
+    }
   });
 
   loadMainWindowContent(mainWindow);
@@ -595,7 +760,8 @@ app.whenReady().then(() => {
   playlistService = new PlaylistService();
   shortcutManager = new ShortcutManager(handleGlobalAction);
   trayManager = new TrayManager({
-    onShowWindow: showMainWindow,
+    onShowWindow: () => showMainWindow(false),
+    onRefreshWindow: () => showMainWindow(true),
     onOpenTab: (tab: NavTab) => sendToRenderer('nav:open-tab', tab),
     onAction: handleGlobalAction,
     onQuit: quitApplication,

@@ -119,6 +119,7 @@ export class TrayManager {
   constructor(
     private readonly callbacks: {
       onShowWindow: () => void;
+      onRefreshWindow?: () => void;
       onOpenTab: (tab: NavTab) => void;
       onAction: (action: ShortcutAction) => void;
       onQuit: () => void;
@@ -233,6 +234,13 @@ export class TrayManager {
       {
         label: `显示主窗口${this.hint('toggleWindow')}`,
         click: () => this.callbacks.onShowWindow(),
+      },
+      {
+        label: '刷新主窗口画面',
+        click: () =>
+          this.callbacks.onRefreshWindow
+            ? this.callbacks.onRefreshWindow()
+            : this.callbacks.onShowWindow(),
       },
       {
         label: `桌面悬浮歌词${this.hint('toggleDesktopLyrics')}`,
